@@ -1,0 +1,6 @@
+[package]
+name = "WebSocket"
+version = "0.1.0"
+
+[dependencies]
+Base64 = { git = "https://github.com/idyll-org/Base64", branch = "main" }

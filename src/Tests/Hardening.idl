@@ -1,0 +1,238 @@
+-- What an audit found a connection had to refuse, and now does: lines
+-- slipped into the handshake, a handshake that never ends, a close sent as
+-- a message, a message in endless empty fragments, and heads a server
+-- should not read.
+
+use Std.Test (assertEq, assertTrue, failWith)
+use Std.String as S
+use Std.Net as Net
+use Std.Net (Stream)
+use Std.Time as Time
+use Std.Collections.Vector as V
+use Std.Bytes (stringToBytes, bytesConcat)
+use WebSocket.Conn.*
+use WebSocket.Conn.Message.*
+use WebSocket.Conn.Error.*
+use WebSocket.Tests.Support (session, rawSession, next, nextMessage, raw, repeated)
+
+isInvalid : Result Error a -> Bool
+isInvalid r =
+  case r of
+    Err e ->
+      (case e of
+        Invalid why -> True
+        _ -> False)
+    _ -> False
+
+-- Nothing is sent for these: each would have put a line of its own into
+-- the request. No server is listening, so anything sent would be `Io`.
+@test
+noLineCanBeSlippedIntoTheHandshake : () -> () ! Eff
+noLineCanBeSlippedIntoTheHandshake u =
+  let
+    a =
+      assertTrue (isInvalid (connectWith { defaults | headers = V.fromList #[
+        ("X-A", "1\r\nX-Injected: yes")
+      ] } "ws://127.0.0.1:1/")) "a header's value"
+  in let
+    b =
+      assertTrue (isInvalid (connectWith { defaults | headers = V.fromList #[
+        ("X A", "1")
+      ] } "ws://127.0.0.1:1/")) "a header's name"
+  in let
+    c =
+      assertTrue (isInvalid (connectWith { defaults | protocols = V.fromList #[
+        "chat\r\nX-Injected3: yes"
+      ] } "ws://127.0.0.1:1/")) "a subprotocol"
+  in assertTrue (isInvalid (connect "ws://h/ok?x=1 HTTP/1.1\r\nX-Injected4: yes")) "the URL"
+
+@terminating
+drip : Stream -> Int -> () ! {Net, Time | e}
+drip s i = if i > 40 then () else let w = Net.writeText s "H" in let z = sleep 100 in drip s (i + 1)
+
+dripper : Stream -> () ! {Net, Time | e}
+dripper s = let r = Net.read s 4096 in drip s 0
+
+isHandshakeError : Result Error Socket -> Bool
+isHandshakeError r =
+  case r of
+    Err e ->
+      (case e of
+        Handshake why -> True
+        _ -> False)
+    _ -> False
+
+isIoOrHandshake : Result Error Socket -> Bool
+isIoOrHandshake r =
+  case r of
+    Err e ->
+      (case e of
+        Io why -> True
+        Handshake why -> True
+        _ -> False)
+    _ -> False
+
+-- A server that answers a byte at a time, slowly: the handshake's timeout is
+-- for all of it, not for each read.
+@test
+aHandshakeHasOneDeadline : () -> () ! Eff
+aHandshakeHasOneDeadline u =
+  let
+    client =
+      \(url : String) ->
+        Time.timed (\(v : ()) -> connectWith { defaults | handshakeTimeout = 1000 } url)
+  in case rawSession dripper client of
+    Err why -> failWith why
+    Ok got ->
+      let
+        a = assertTrue (isHandshakeError (Std.Tuple.fst (Std.Tuple.fst got))) "it failed"
+      in assertTrue (Std.Tuple.snd (Std.Tuple.fst got) < 2500000000) "within about the second it was given"
+
+closeAsMessage : String -> Result Error () ! {Net, Random, Time | e}
+closeAsMessage url =
+  case connect url of
+    Err e -> Err e
+    Ok ws -> let r = send ws (Close 1000 "bye") in let c = close ws 1000 "" in r
+
+@test
+aCloseIsNotSentAsAMessage : () -> () ! Eff
+aCloseIsNotSentAsAMessage u =
+  case session defaults nextMessage closeAsMessage of
+    Err why -> failWith why
+    Ok got ->
+      let
+        a = assertTrue (isInvalid (Std.Tuple.fst got)) "refused"
+      in assertEq (Std.Tuple.snd got) (Ok (Close 1000 "")) "and the real close came once"
+
+emptyFragment : Array UInt8
+emptyFragment = #[toUInt8 0; toUInt8 0]
+
+@terminating
+moreEmpties : Socket -> Int -> () ! {Net | e}
+moreEmpties ws i = if i >= 20 then () else let b = raw ws emptyFragment in moreEmpties ws (i + 1)
+
+manyFragments : Socket -> Result Error Message ! {Net, Random, Time | e}
+manyFragments ws =
+  let a = raw ws #[toUInt8 1; toUInt8 0] in let c = moreEmpties ws 0 in nextMessage ws
+
+fewFragments : String -> Result Error Message ! {Net, Random, Time | e}
+fewFragments url =
+  case connectWith { defaults | maxFragments = 10 } url of
+    Err e -> Err e
+    Ok ws -> nextMessage ws
+
+is1009 : Result Error Message -> Bool
+is1009 r =
+  case r of
+    Err e ->
+      (case e of
+        Protocol code why -> code == 1009
+        _ -> False)
+    _ -> False
+
+-- A message in more fragments than allowed, empty ones among them.
+@test
+tooManyFragments : () -> () ! Eff
+tooManyFragments u =
+  case session defaults manyFragments fewFragments of
+    Err why -> failWith why
+    -- The server may see the close, or -- having written past what the
+    -- client read before it hung up -- a reset.
+    Ok got -> assertTrue (is1009 (Std.Tuple.fst got)) "1009"
+
+portOf : String -> Int
+portOf url =
+  let
+    rest = S.drop url 15
+  in case S.indexOf "/" rest of
+    Just i -> Std.Maybe.withDefault 0 (S.toInt (S.take rest i))
+    Nothing -> 0
+
+sends : String -> String -> String ! {Net | e}
+sends head url =
+  case Net.connect "127.0.0.1" (portOf url) of
+    Err why -> why
+    Ok s ->
+      let
+        w = Net.writeText s head
+      in case Net.readText s 4096 of
+        Ok t -> t
+        Err why -> why
+
+-- What a server answers a head it should not read.
+answerTo : String -> String ! Eff
+answerTo head =
+  case rawSession (acceptWith defaults) (sends head) of
+    Err why -> why
+    Ok got -> Std.Tuple.fst got
+
+good : String
+good =
+  "GET / HTTP/1.1\r\nHost: x\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\nSec-WebSocket-Version: 13\r\n"
+
+@test
+aServerReadsOnlyCleanHeads : () -> () ! Eff
+aServerReadsOnlyCleanHeads u =
+  let
+    a = assertTrue (S.startsWith "HTTP/1.1 101" (answerTo (good ++ "\r\n"))) "a clean one is taken"
+  in let
+    b = assertTrue (S.startsWith "HTTP/1.1 400" (answerTo (good ++ "Host: y\r\n\r\n"))) "two Hosts"
+  in let
+    c =
+      assertTrue (S.startsWith "HTTP/1.1 400" (answerTo (good ++ "Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\n\r\n"))) "two keys"
+  in let
+    d =
+      assertTrue (S.startsWith "HTTP/1.1 400" (answerTo (good ++ "X-A: 1\r\n folded\r\n\r\n"))) "obs-fold"
+  in let
+    e =
+      assertTrue (S.startsWith "HTTP/1.1 400" (answerTo (good ++ "no colon here\r\n\r\n"))) "no colon"
+  in let
+    f =
+      assertTrue (S.startsWith "HTTP/1.1 400" (answerTo (good ++ "X-A: 1\r2\r\n\r\n"))) "a bare CR"
+  in let
+    post = answerTo ("POST" ++ S.drop good 3 ++ "\r\n")
+  in let
+    g = assertTrue (S.startsWith "HTTP/1.1 405 Method Not Allowed" post) "405"
+  in assertTrue (S.contains "Allow: GET" post) "saying what is"
+
+silent : Stream -> () ! {Time | e}
+silent s = sleep 3000
+
+-- A server that takes the connection and never answers TLS's ClientHello:
+-- the handshake's timeout covers TLS too.
+@test
+aSilentTlsServerTimesOut : () -> () ! Eff
+aSilentTlsServerTimesOut u =
+  let
+    client =
+      \(url : String) ->
+        Time.timed (\(v : ()) ->
+          connectWith { defaults | handshakeTimeout = 800 } ("wss" ++ S.drop url 2))
+  in case rawSession silent client of
+    Err why -> failWith why
+    Ok got ->
+      let
+        a = assertTrue (isIoOrHandshake (Std.Tuple.fst (Std.Tuple.fst got))) "it failed"
+      in assertTrue (Std.Tuple.snd (Std.Tuple.fst got) < 2500000000) "within about the time it was given"
+
+@test
+aServerReadsOnlyTokenNamesAndCleanLines : () -> () ! Eff
+aServerReadsOnlyTokenNamesAndCleanLines u =
+  let
+    a =
+      assertTrue (S.startsWith "HTTP/1.1 400" (answerTo (good ++ "X-A: 1\nX-B: 2\r\n\r\n"))) "a bare LF"
+  in let
+    b =
+      assertTrue (S.startsWith "HTTP/1.1 400" (answerTo (good ++ "Origin : x\r\n\r\n"))) "a space before the colon"
+  in let
+    c =
+      assertTrue (S.startsWith "HTTP/1.1 400" (answerTo (good ++ "X Y: z\r\n\r\n"))) "a space in the name"
+  in assertTrue (S.startsWith "HTTP/1.1 400" (answerTo (good ++ "X-A: 1\x7F\r\n\r\n"))) "DEL in a value"
+
+-- A head longer than a server reads is told so, with 431.
+@test
+anOverLongHeadIs431 : () -> () ! Eff
+anOverLongHeadIs431 u =
+  let
+    answer = answerTo (good ++ "X-Long: " ++ repeated "a" 20000 ++ "\r\n\r\n")
+  in assertTrue (S.startsWith "HTTP/1.1 431 Request Header Fields Too Large" answer) ("431: " ++ S.take answer 40)

@@ -1,0 +1,387 @@
+-- Connections that keep the rules: a client and this package's server on
+-- 127.0.0.1, both ways.
+
+use Std.Test (assertEq, assertTrue, failWith)
+use Std.String as S
+use Std.Net as Net
+use Std.Net (Stream)
+use Std.Tls as Tls
+use Std.Collections.Vector as V
+use Std.Collections.List as L
+use Std.Bytes (stringToBytes, bytesEmpty, bytesSlice)
+use WebSocket.Conn.*
+use WebSocket.Conn.Message.*
+use WebSocket.Conn.Error.*
+use WebSocket.Handshake (Request, header, requestTarget, requestHeaders)
+use WebSocket.Frame (Frame, Opcode, encode)
+use WebSocket.Tests.Support (session, rawSession, next, nextMessage, raw, here, repeated)
+
+-- Everything a client sends, sent back, until it closes: then the close it
+-- sent.
+@terminating
+echo : Socket -> Message ! {Net, Random, Time | e}
+echo ws =
+  case next ws of
+    Err e -> Close 0 (errorMessage e)
+    Ok got ->
+      case got of
+        (Close code why, after) -> Close code why
+        (Text t, after) -> let s = sendText after t in echo after
+        (Binary b, after) -> let s = sendBinary after b in echo after
+        (m, after) -> echo after
+
+noise : Int -> Array UInt8
+noise n = stringToBytes (repeated "0123456789abcdef" (n / 16))
+
+sent : List Message
+sent =
+  #[
+    Text "hello",
+    Text "κόσμε",
+    Binary #[toUInt8 0; toUInt8 1; toUInt8 2; toUInt8 255],
+    Text "",
+    Binary (noise 70000)
+  ]
+
+-- Each message sent, and what came back.
+roundTrips : Config -> String -> List (Result Error Message) ! {Net, Random, Time | e}
+roundTrips c url =
+  case connectWith c url of
+    Err e -> #[Err e]
+    Ok ws ->
+      let
+        back = L.map (\(m : Message) -> let s = send ws m in nextMessage ws) sent
+      in let x = close ws 1000 "done" in back
+
+expected : List (Result Error Message)
+expected = L.map (\(m : Message) -> Ok m) sent
+
+@test
+messagesGoBothWays : () -> () ! Eff
+messagesGoBothWays u =
+  case session defaults echo (roundTrips defaults) of
+    Err why -> failWith why
+    Ok got ->
+      let
+        a = assertEq (Std.Tuple.fst got) expected "each echoed"
+      in assertEq (Std.Tuple.snd got) (Close 1000 "done") "the server saw the close"
+
+-- With both ends cutting messages into small frames, each is put back
+-- together whole.
+@test
+fragmentsAreJoined : () -> () ! Eff
+fragmentsAreJoined u =
+  let
+    small = { defaults | fragmentSize = 700 }
+  in case session { defaults | fragmentSize = 1000 } echo (roundTrips small) of
+    Err why -> failWith why
+    Ok got -> assertEq (Std.Tuple.fst got) expected "each echoed, in pieces"
+
+pingClient : String -> Result Error Message ! {Net, Random, Time | e}
+pingClient url =
+  case connect url of
+    Err e -> Err e
+    Ok ws ->
+      let
+        p = ping ws (stringToBytes "are you there")
+      in let m = nextMessage ws in let c = close ws 1000 "" in m
+
+@test
+aPingIsAnsweredWithAPong : () -> () ! Eff
+aPingIsAnsweredWithAPong u =
+  case session defaults echo pingClient of
+    Err why -> failWith why
+    Ok got -> assertEq (Std.Tuple.fst got) (Ok (Pong (stringToBytes "are you there"))) "the pong"
+
+pingingServer : Socket -> Result Error Message ! {Net, Random, Time | e}
+pingingServer ws =
+  let p = ping ws (stringToBytes "ping!") in let m = nextMessage ws in let c = close ws 1000 "" in m
+
+firstThenOne : String -> Result Error Message ! {Net, Random, Time | e}
+firstThenOne url =
+  case connect url of
+    Err e -> Err e
+    Ok ws ->
+      case next ws of
+        Err e -> Err e
+        Ok got -> let r = next (Std.Tuple.snd got) in Ok (Std.Tuple.fst got)
+
+-- The server pings, the client answers by itself, and hands the ping over.
+@test
+aClientAnswersAPing : () -> () ! Eff
+aClientAnswersAPing u =
+  case session defaults pingingServer firstThenOne of
+    Err why -> failWith why
+    Ok got ->
+      let
+        a =
+          assertEq (Std.Tuple.fst got) (Ok (Ping (stringToBytes "ping!"))) "the client saw the ping"
+      in assertEq (Std.Tuple.snd got) (Ok (Pong (stringToBytes "ping!"))) "and answered it"
+
+goingAway : Socket -> Result Error () ! {Net, Random, Time | e}
+goingAway ws = close ws 1001 "going away"
+
+afterClose
+   : String
+  -> (Result Error Message, Result Error Message, Result Error ()) ! {Net, Random, Time | e}
+afterClose url =
+  case connect url of
+    Err e -> (Err e, Err e, Err e)
+    Ok ws ->
+      case next ws of
+        Err e -> (Err e, Err e, Err e)
+        Ok got ->
+          (Ok (Std.Tuple.fst got), nextMessage (Std.Tuple.snd got), send (Std.Tuple.snd got) (Text "too late"))
+
+-- A server that closes: the client sees its code and reason, and after that
+-- the socket is closed for receiving and sending.
+@test
+theServerCloses : () -> () ! Eff
+theServerCloses u =
+  case session defaults goingAway afterClose of
+    Err why -> failWith why
+    Ok got ->
+      case Std.Tuple.fst got of
+        (m, again, sentToo) ->
+          let
+            a = assertEq m (Ok (Close 1001 "going away")) "the close"
+          in let
+            b = assertEq again (Err (Closed 1001 "going away")) "nothing after it"
+          in let
+            c = assertEq sentToo (Err (Closed 1001 "going away")) "nor sent"
+          in assertEq (Std.Tuple.snd got) (Ok ()) "the server's close was answered"
+
+protocolClient : String -> Result Error String ! {Net, Random, Time | e}
+protocolClient url =
+  case connectWith { defaults | protocols = V.fromList #["v2", "v1"] } url of
+    Err e -> Err e
+    Ok ws -> let c = close ws 1000 "" in Ok (protocolOf ws)
+
+protocolServer : Socket -> String ! {Net, Random, Time | e}
+protocolServer ws = let m = next ws in protocolOf ws
+
+@test
+aSubprotocolIsChosen : () -> () ! Eff
+aSubprotocolIsChosen u =
+  case session { defaults | protocols = V.fromList #["v1"] } protocolServer protocolClient of
+    Err why -> failWith why
+    Ok got ->
+      let
+        a = assertEq (Std.Tuple.fst got) (Ok "v1") "the client's"
+      in assertEq (Std.Tuple.snd got) "v1" "the server's"
+
+tokenClient : String -> Result Error () ! {Net, Random, Time | e}
+tokenClient url =
+  case connectWith { defaults | headers = V.fromList #[("X-Token", "abc")] } (url ++ "?room=1") of
+    Err e -> Err e
+    Ok ws -> let c = close ws 1000 "" in Ok ()
+
+whatWasAsked : Socket -> (String, Maybe String) ! {Net, Random, Time | e}
+whatWasAsked ws =
+  let m = next ws in let r = requestOf ws in (requestTarget r, header "x-token" (requestHeaders r))
+
+-- What a client asked for reaches the server: its target and headers.
+@test
+theRequestReachesTheServer : () -> () ! Eff
+theRequestReachesTheServer u =
+  case session defaults whatWasAsked tokenClient of
+    Err why -> failWith why
+    Ok got -> assertEq (Std.Tuple.snd got) ("/test?room=1", Just "abc") "target and header"
+
+patience : Array UInt8
+patience =
+  encode (Frame { fin = True, opcode = Opcode.Text, payload = stringToBytes "patience" }) bytesEmpty
+
+slowSender : Socket -> Result Error Message ! {Net, Random, Time | e}
+slowSender ws =
+  let
+    a = raw ws (bytesSlice patience 0 5)
+  in let
+    b = sleep 400
+  in let c = raw ws (bytesSlice patience 5 (arrayLen patience)) in nextMessage ws
+
+waiter : String -> (Result Error (Maybe Message), Result Error Message) ! {Net, Random, Time | e}
+waiter url =
+  case connect url of
+    Err e -> (Err e, Err e)
+    Ok ws ->
+      case receiveWithin 100 ws of
+        Err e -> (Err e, Err e)
+        Ok got ->
+          let
+            later = nextMessage (Std.Tuple.snd got)
+          in let c = close (Std.Tuple.snd got) 1000 "" in (Ok (Std.Tuple.fst got), later)
+
+-- A wait that runs out answers `Nothing`, and keeps what it read: a frame
+-- cut in two and sent with a pause comes whole.
+@test
+aWaitThatRunsOutKeepsWhatItRead : () -> () ! Eff
+aWaitThatRunsOutKeepsWhatItRead u =
+  case session defaults slowSender waiter of
+    Err why -> failWith why
+    Ok got ->
+      let
+        a = assertEq (Std.Tuple.fst (Std.Tuple.fst got)) (Ok Nothing) "nothing yet"
+      in assertEq (Std.Tuple.snd (Std.Tuple.fst got)) (Ok (Text "patience")) "then the whole of it"
+
+isInvalid : Result Error () -> Bool
+isInvalid r =
+  case r of
+    Err e ->
+      (case e of
+        Invalid why -> True
+        _ -> False)
+    _ -> False
+
+forbidden : String -> List (Result Error ()) ! {Net, Random, Time | e}
+forbidden url =
+  case connect url of
+    Err e -> #[Err e]
+    Ok ws ->
+      let
+        big = ping ws (noise 128)
+      in let
+        code = close ws 1005 ""
+      in let
+        long = close ws 1000 (repeated "x" 124)
+      in let c = close ws 1000 "" in #[big, code, long]
+
+-- Asking to send what no endpoint may.
+@test
+whatACallerMayNotSend : () -> () ! Eff
+whatACallerMayNotSend u =
+  case session defaults echo forbidden of
+    Err why -> failWith why
+    Ok got -> assertEq (L.map isInvalid (Std.Tuple.fst got)) #[True, True, True] "each refused"
+
+isHandshakeSaying : String -> Result Error Socket -> Bool
+isHandshakeSaying what r =
+  case r of
+    Err e ->
+      (case e of
+        Handshake why -> S.contains what why
+        _ -> False)
+    _ -> False
+
+answersWith : String -> Stream -> Result String () ! {Net | e}
+answersWith text s = let r = Net.read s 4096 in Net.writeText s text
+
+-- A server that does not upgrade.
+@test
+aRefusedHandshake : () -> () ! Eff
+aRefusedHandshake u =
+  case rawSession (answersWith "HTTP/1.1 200 OK\r\nContent-Length: 0\r\n\r\n") connect of
+    Err why -> failWith why
+    Ok got -> assertTrue (isHandshakeSaying "101" (Std.Tuple.fst got)) "says why"
+
+-- A server's answer with the wrong accept key.
+@test
+aWrongAcceptKey : () -> () ! Eff
+aWrongAcceptKey u =
+  let
+    wrong =
+      "HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: s3pPLMBiTxaQ9kYGzzhZRbK+xOo=\r\n\r\n"
+  in case rawSession (answersWith wrong) connect of
+    Err why -> failWith why
+    Ok got -> assertTrue (isHandshakeSaying "Accept" (Std.Tuple.fst got)) "says why"
+
+-- The port of a URL the tests make, `ws://127.0.0.1:PORT/test`.
+portOf : String -> Int
+portOf url =
+  let
+    rest = S.drop url 15
+  in case S.indexOf "/" rest of
+    Just i -> Std.Maybe.withDefault 0 (S.toInt (S.take rest i))
+    Nothing -> 0
+
+oldClient : String -> String ! {Net | e}
+oldClient url =
+  case Net.connect "127.0.0.1" (portOf url) of
+    Err why -> why
+    Ok s ->
+      let
+        w =
+          Net.writeText s "GET / HTTP/1.1\r\nHost: x\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\nSec-WebSocket-Version: 8\r\n\r\n"
+      in case Net.readText s 4096 of
+        Ok t -> t
+        Err why -> why
+
+isHandshakeError : Result Error Socket -> Bool
+isHandshakeError r =
+  case r of
+    Err e ->
+      (case e of
+        Handshake why -> True
+        _ -> False)
+    _ -> False
+
+-- A client of an old version is told which one is spoken.
+@test
+aServerRefusesAnOldVersion : () -> () ! Eff
+aServerRefusesAnOldVersion u =
+  case rawSession (acceptWith defaults) oldClient of
+    Err why -> failWith why
+    Ok got ->
+      let
+        a = assertTrue (S.startsWith "HTTP/1.1 426 Upgrade Required" (Std.Tuple.fst got)) "426"
+      in let
+        b = assertTrue (S.contains "Sec-WebSocket-Version: 13" (Std.Tuple.fst got)) "says which"
+      in assertTrue (isHandshakeError (Std.Tuple.snd got)) "the server's error"
+
+tlsEcho : String -> String -> Stream -> Message ! Runtime
+tlsEcho cert key s =
+  case Tls.accept s cert key of
+    Err why -> Close 0 why
+    Ok t ->
+      case acceptWith defaults t of
+        Err e -> Close 0 (errorMessage e)
+        Ok ws -> echo ws
+
+-- `wss://`: the same messages over TLS, the server's certificate made by
+-- `tests/tls/ca.pem`, an authority made for these tests and trusted for
+-- them alone. The server's key is in the repository on purpose, and guards
+-- nothing; the authority's was thrown away once it had signed, so nothing
+-- else can be made to pass for it.
+@test
+overTls : () -> () ! Eff
+overTls u =
+  let
+    cert = here "tests/tls/server.pem"
+  in let
+    key = here "tests/tls/server.key"
+  in let
+    ca = here "tests/tls/ca.pem"
+  in case rawSession (tlsEcho cert key) (\(url : String) ->
+    roundTrips { defaults | authority = ca } ("wss" ++ S.drop url 2)) of
+    Err why -> failWith why
+    Ok got ->
+      let
+        a = assertEq (Std.Tuple.fst got) expected "each echoed"
+      in assertEq (Std.Tuple.snd got) (Close 1000 "done") "the server saw the close"
+
+tlsOnly : String -> String -> Stream -> Bool ! Runtime
+tlsOnly cert key s =
+  case Tls.accept s cert key of
+    Err why -> False
+    Ok t -> True
+
+isIo : Result Error Socket -> Bool
+isIo r =
+  case r of
+    Err e ->
+      (case e of
+        Io why -> True
+        _ -> False)
+    _ -> False
+
+-- A certificate no trusted authority made is refused before any handshake.
+@test
+anUntrustedCertificate : () -> () ! Eff
+anUntrustedCertificate u =
+  let
+    cert = here "tests/tls/server.pem"
+  in let
+    key = here "tests/tls/server.key"
+  in case rawSession (tlsOnly cert key) (\(url : String) -> connect ("wss" ++ S.drop url 2)) of
+    Err why -> failWith why
+    Ok got -> assertTrue (isIo (Std.Tuple.fst got)) "refused"

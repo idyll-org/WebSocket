@@ -1,0 +1,117 @@
+-- The package's tests: the hash and the UTF-8 check against published
+-- vectors, frames against RFC 6455's examples, and connections against a
+-- server on 127.0.0.1 -- this package's own, or one that writes bytes by
+-- hand to break the protocol on purpose.
+--
+-- What the connection tests share: a server on a free port of 127.0.0.1
+-- that runs a script on the one connection it takes, on a thread of its
+-- own, while the test is the client.
+
+use Std.Net as Net
+use Std.Net (Listener, Stream)
+use Std.Thread as Thread
+use Std.Bytes (bytesToHex)
+use WebSocket.Conn (Socket, Message, Error, Config, acceptWith, receiveWithin, errorMessage, streamOf)
+use WebSocket.Conn.Error (Invalid)
+
+-- Bytes compared by their hex, which Std can show and compare.
+@pub(pkg)
+assertBytes : Array UInt8 -> Array UInt8 -> String -> () ! Test
+assertBytes actual expected what = Std.Test.assertEq (bytesToHex actual) (bytesToHex expected) what
+
+-- The absolute path of a file of the package's: tests run elsewhere.
+@pub(pkg)
+here : String -> String ! Process
+here rel = Std.Process.envOr "." "PWD" ++ "/" ++ rel
+
+serveWith : Config -> (script : Socket -> a ! Runtime) -> (s : Stream) -> Result String a ! Runtime
+serveWith c script s =
+  case acceptWith c s of
+    Err e -> Err (errorMessage e)
+    Ok ws -> Ok (script ws)
+
+flatten : Result String (b, Result String a) -> Result String (b, a)
+flatten r =
+  case r of
+    Err why -> Err why
+    Ok pair ->
+      case Std.Tuple.snd pair of
+        Err why -> Err ("the server: " ++ why)
+        Ok theirs -> Ok (Std.Tuple.fst pair, theirs)
+
+-- `script` serving the first connection to a new listener, by `c`, and
+-- `client` given the listener's URL: what each answered.
+@pub(pkg)
+session
+   : Config
+  -> (script : Socket -> a ! Runtime)
+  -> (client : String -> b ! Eff)
+  -> Result String (b, a) ! Eff
+session c script client = flatten (rawSession (serveWith c script) client)
+
+serveOne : Listener -> (script : Stream -> a ! Runtime) -> Result String a ! Runtime
+serveOne l script =
+  case Net.accept l of
+    Err why -> Err ("accept: " ++ why)
+    Ok accepted -> let s = Std.Tuple.fst accepted in let t = Net.setTimeout s 5000 in Ok (script s)
+
+-- The same with the stream as it was accepted, before any handshake.
+@pub(pkg)
+rawSession
+   : (script : Stream -> a ! Runtime)
+  -> (client : String -> b ! Eff)
+  -> Result String (b, a) ! Eff
+rawSession script client =
+  case Net.listen "127.0.0.1" 0 of
+    Err why -> Err ("listen: " ++ why)
+    Ok l ->
+      case Net.port l of
+        Err why -> Err ("port: " ++ why)
+        Ok p ->
+          let
+            server = Thread.spawn (\(u : ()) -> serveOne l script)
+          in let
+            mine = client ("ws://127.0.0.1:" ++ showInt p ++ "/test")
+          in let
+            x = Net.closeListener l
+          in case Thread.await server of
+            Err why -> Err why
+            Ok theirs -> Ok (mine, theirs)
+
+-- The next message within five seconds.
+@pub(pkg)
+next : Socket -> Result Error (Message, Socket) ! {Net, Random, Time | e}
+next ws =
+  case receiveWithin 5000 ws of
+    Err e -> Err e
+    Ok got ->
+      case Std.Tuple.fst got of
+        Nothing -> Err (Invalid "nothing came within five seconds")
+        Just m -> Ok (m, Std.Tuple.snd got)
+
+-- Just the next message, or the error.
+@pub(pkg)
+nextMessage : Socket -> Result Error Message ! {Net, Random, Time | e}
+nextMessage ws =
+  case next ws of
+    Err e -> Err e
+    Ok got -> Ok (Std.Tuple.fst got)
+
+-- Bytes to the peer as they are: frames made by hand.
+@pub(pkg)
+raw : Socket -> Array UInt8 -> () ! {Net | e}
+raw ws b = let r = Net.write (streamOf ws) b in ()
+
+-- `s` `n` times, by doubling: `Std.String.repeat` takes time in the square
+-- of the length, and the tests make strings of up to a million bytes.
+@pub(pkg)
+@terminating
+repeated : String -> Int -> String
+repeated s n =
+  if n <= 0
+    then ""
+    else if n == 1
+      then s
+      else let
+        half = repeated s (n / 2)
+      in let two = half ++ half in if n % 2 == 0 then two else two ++ s

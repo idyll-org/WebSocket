@@ -1,0 +1,235 @@
+-- A peer that breaks the protocol: a server that writes frames by hand, and
+-- the client failing the connection with the code RFC 6455 names, which the
+-- server then reads in the client's close frame.
+
+use Std.Test (assertEq, assertTrue, failWith)
+use Std.String as S
+use Std.Net as Net
+use Std.Net (Stream)
+use Std.Collections.Vector as V
+use Std.Bytes (stringToBytes, bytesEmpty, bytesSlice, bytesConcat)
+use WebSocket.Conn.*
+use WebSocket.Conn.Message.*
+use WebSocket.Conn.Error.*
+use WebSocket.Frame (Frame, Opcode, Rules, Decoded, encode, decode, rules)
+use WebSocket.Handshake (request, parseUrl, urlHost, urlPort)
+use WebSocket.Tests.Support (session, rawSession, next, nextMessage, raw, repeated)
+
+-- Bytes from their values.
+bytes : List Int -> Array UInt8
+bytes xs = arrayFromList (Std.Collections.List.map toUInt8 xs)
+
+writesThenReads : Array UInt8 -> Socket -> Result Error Message ! {Net, Random, Time | e}
+writesThenReads wire ws = let a = raw ws wire in nextMessage ws
+
+takesOne : Config -> String -> Result Error Message ! {Net, Random, Time | e}
+takesOne c url =
+  case connectWith c url of
+    Err e -> Err e
+    Ok ws -> nextMessage ws
+
+-- The server writes `wire` and reads the client's answer; the client takes
+-- one message. Both, as the test sees them.
+scripted : Config -> Array UInt8 -> Result String (Result Error Message, Result Error Message) ! Eff
+scripted c wire = session defaults (writesThenReads wire) (takesOne c)
+
+protocolCode : Result Error Message -> Int
+protocolCode r =
+  case r of
+    Err e ->
+      (case e of
+        Protocol code why -> code
+        _ -> 0)
+    _ -> 0
+
+closedCode : Result Error Message -> Int
+closedCode r =
+  case r of
+    Ok m ->
+      (case m of
+        Close code why -> code
+        _ -> 0)
+    _ -> 0
+
+-- What the client failed with, and the code of the close the server read.
+failure : Config -> Array UInt8 -> (Int, Int) ! Eff
+failure c wire =
+  case scripted c wire of
+    Err why -> (0 - 1, 0 - 1)
+    Ok got -> (protocolCode (Std.Tuple.fst got), closedCode (Std.Tuple.snd got))
+
+refusedWith : Int -> Array UInt8 -> String -> () ! Eff
+refusedWith code wire what = assertEq (failure defaults wire) (code, code) what
+
+zeros : Int -> Array UInt8
+zeros n = stringToBytes (repeated "\0" n)
+
+@test
+aMaskedServerFrame : () -> () ! Eff
+aMaskedServerFrame u = refusedWith 1002 (bytes #[129, 129, 1, 2, 3, 4, 96]) "masked by a server"
+
+@test
+aReservedOpcode : () -> () ! Eff
+aReservedOpcode u = refusedWith 1002 (bytes #[131, 0]) "opcode 3"
+
+@test
+aReservedBit : () -> () ! Eff
+aReservedBit u = refusedWith 1002 (bytes #[193, 1, 97]) "RSV1"
+
+@test
+aFragmentedPing : () -> () ! Eff
+aFragmentedPing u = refusedWith 1002 (bytes #[9, 0]) "a ping without FIN"
+
+@test
+aLongPing : () -> () ! Eff
+aLongPing u =
+  refusedWith 1002 (bytesConcat (bytes #[137, 126, 0, 126]) (zeros 126)) "a 126-byte ping"
+
+@test
+aContinuationOfNothing : () -> () ! Eff
+aContinuationOfNothing u = refusedWith 1002 (bytes #[128, 1, 97]) "a continuation first"
+
+@test
+aMessageInsideAMessage : () -> () ! Eff
+aMessageInsideAMessage u =
+  refusedWith 1002 (bytes #[1, 1, 97, 129, 1, 98]) "a new text before the first ended"
+
+@test
+textThatIsNotUtf8 : () -> () ! Eff
+textThatIsNotUtf8 u = refusedWith 1007 (bytes #[129, 2, 192, 128]) "an overlong NUL"
+
+-- Each fragment is fine alone in that it is half a character; together
+-- they are a surrogate.
+@test
+textThatIsNotUtf8AcrossFragments : () -> () ! Eff
+textThatIsNotUtf8AcrossFragments u =
+  refusedWith 1007 (bytes #[1, 1, 237, 128, 2, 160, 128]) "a surrogate, in two pieces"
+
+@test
+aCloseReasonThatIsNotUtf8 : () -> () ! Eff
+aCloseReasonThatIsNotUtf8 u = refusedWith 1007 (bytes #[136, 3, 3, 232, 255]) "a reason of 0xFF"
+
+@test
+aCloseOfOneByte : () -> () ! Eff
+aCloseOfOneByte u = refusedWith 1002 (bytes #[136, 1, 3]) "one byte"
+
+@test
+aCloseCodeNoPeerSends : () -> () ! Eff
+aCloseCodeNoPeerSends u =
+  let
+    a = refusedWith 1002 (bytes #[136, 2, 3, 237]) "1005 on the wire"
+  in let
+    b = refusedWith 1002 (bytes #[136, 2, 3, 231]) "999"
+  in refusedWith 1002 (bytes #[136, 2, 7, 208]) "2000"
+
+-- More than `maxMessage`, in one frame and across several.
+@test
+aMessageTooLarge : () -> () ! Eff
+aMessageTooLarge u =
+  let
+    small = { defaults | maxMessage = 1000 }
+  in let
+    one = bytesConcat (bytes #[130, 126, 7, 208]) (zeros 2000)
+  in let
+    frag = bytesConcat (bytes #[2, 126, 1, 144]) (zeros 400)
+  in let
+    cont = bytesConcat (bytes #[0, 126, 1, 144]) (zeros 400)
+  in let
+    a = assertEq (failure small one) (1009, 1009) "one frame"
+  in assertEq (failure small (bytesConcat (bytesConcat frag cont) cont)) (1009, 1009) "three fragments"
+
+-- A message of exactly `maxMessage` bytes is fine.
+@test
+aMessageAtTheLimit : () -> () ! Eff
+aMessageAtTheLimit u =
+  let
+    small = { defaults | maxMessage = 1000 }
+  in case scripted small (bytesConcat (bytes #[130, 126, 3, 232]) (zeros 1000)) of
+    Err why -> failWith why
+    Ok got -> assertEq (Std.Tuple.fst got) (Ok (Binary (zeros 1000))) "1000 bytes"
+
+twoMessages : String -> (Result Error Message, Result Error Message) ! {Net, Random, Time | e}
+twoMessages url =
+  case connect url of
+    Err e -> (Err e, Err e)
+    Ok ws ->
+      case next ws of
+        Err e -> (Err e, Err e)
+        Ok got -> (Ok (Std.Tuple.fst got), nextMessage (Std.Tuple.snd got))
+
+-- A ping between the fragments of a text is answered, and the text comes
+-- whole after it.
+@test
+aPingBetweenFragments : () -> () ! Eff
+aPingBetweenFragments u =
+  let
+    wire = bytes #[1, 3, 72, 101, 108, 137, 1, 33, 128, 2, 108, 111]
+  in case session defaults (writesThenReads wire) twoMessages of
+    Err why -> failWith why
+    Ok got ->
+      let
+        a =
+          assertEq (Std.Tuple.fst (Std.Tuple.fst got)) (Ok (Ping (stringToBytes "!"))) "the ping first"
+      in let
+        b = assertEq (Std.Tuple.snd (Std.Tuple.fst got)) (Ok (Text "Hello")) "then the text"
+      in assertEq (Std.Tuple.snd got) (Ok (Pong (stringToBytes "!"))) "the pong went"
+
+isClosed1006 : Result Error Message -> Bool
+isClosed1006 r =
+  case r of
+    Err e ->
+      (case e of
+        Closed code why -> code == 1006
+        _ -> False)
+    _ -> False
+
+-- A stream that ends with no closing handshake.
+@test
+anAbruptEnd : () -> () ! Eff
+anAbruptEnd u =
+  case session defaults abort (takesOne defaults) of
+    Err why -> failWith why
+    Ok got -> assertTrue (isClosed1006 (Std.Tuple.fst got)) "1006"
+
+-- The code of the first close frame on `s`, unmasked, as a server sends it.
+@terminating
+closeCodeOn : Stream -> Array UInt8 -> Int ! {Net | e}
+closeCodeOn s have =
+  case decode (rules False 1000) have 0 of
+    Decoded.Got f used ->
+      if WebSocket.Frame.opcode f == Opcode.Close
+        then toInt (arrayGetOr (toUInt8 0) (WebSocket.Frame.payload f) 0) * 256 + toInt (arrayGetOr (toUInt8 0) (WebSocket.Frame.payload f) 1)
+        else closeCodeOn s (bytesSlice have used (arrayLen have))
+    Decoded.Bad c why -> 0 - 1
+    Decoded.More n ->
+      case Net.read s 4096 of
+        Ok more -> if arrayLen more == 0 then 0 else closeCodeOn s (bytesConcat have more)
+        Err why -> 0
+
+unmaskedClient : String -> Int ! {Net | e}
+unmaskedClient url =
+  case parseUrl url of
+    Err why -> 0
+    Ok u ->
+      case Net.connect (urlHost u) (urlPort u) of
+        Err why -> 0
+        Ok s ->
+          let
+            w = Net.writeText s (request u "dGhlIHNhbXBsZSBub25jZQ==" V.empty V.empty)
+          in let
+            h = Net.read s 4096
+          in let x = Net.write s (bytes #[129, 1, 97]) in closeCodeOn s bytesEmpty
+
+isProtocol1002 : Result Error Message -> Bool
+isProtocol1002 r = protocolCode r == 1002
+
+-- The server's side: a client whose frames are not masked.
+@test
+anUnmaskedClientFrame : () -> () ! Eff
+anUnmaskedClientFrame u =
+  case session defaults nextMessage unmaskedClient of
+    Err why -> failWith why
+    Ok got ->
+      let
+        a = assertEq (Std.Tuple.fst got) 1002 "the server's close"
+      in assertTrue (isProtocol1002 (Std.Tuple.snd got)) "the server's error"

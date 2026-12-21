@@ -1,0 +1,10 @@
+# Written by idyll. Commit this file: it is what makes a build on
+# another machine the build you tested. Change it with `idyll update`.
+
+version = 1
+
+[[package]]
+name = "Base64"
+source = "git+https://github.com/idyll-org/Base64?branch=main"
+rev = "073e6b423cf29d32eed140016454e64cdd4cda99"
+tree = "f166ae8de2dba4ee0abf3a834ad48332c5cf37dc"
