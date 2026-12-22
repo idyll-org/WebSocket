@@ -40,12 +40,12 @@ use WebSocket.Utf8 as Utf8
 @pub
 data Message
   = Text String
-    | Binary (Array UInt8)
-    | Ping (Array UInt8)
-    | Pong (Array UInt8)
+  | Binary (Array UInt8)
+  | Ping (Array UInt8)
+  | Pong (Array UInt8)
   -- The peer closed the connection, with its code and reason; 1005 where it
   -- gave no code.
-    | Close Int String
+  | Close Int String
 
 use Message.*
 
@@ -76,16 +76,16 @@ data Error
   = Io String
   -- The opening handshake failed: the server did not upgrade, or its answer
   -- did not check.
-    | Handshake String
+  | Handshake String
   -- The peer broke the protocol, and the connection was failed with this
   -- close code: 1002, 1007 or 1009.
-    | Protocol Int String
+  | Protocol Int String
   -- The connection is closed, with this code and reason: 1006 where the
   -- stream ended without a closing handshake.
-    | Closed Int String
+  | Closed Int String
   -- What was asked is not allowed: a URL that is not a WebSocket one, a
   -- control frame of more than 125 bytes, a close code no endpoint may send.
-    | Invalid String
+  | Invalid String
 
 use Error.*
 
@@ -150,7 +150,7 @@ record Config = {
   closeTimeout : Int,
   writeTimeout : Int,
   maxFragments : Int
-  }
+}
 
 -- Messages of up to 4 MiB, in up to 4096 fragments; sent unfragmented, with
 -- no subprotocol; ten seconds for the handshake and for a write, one for a
@@ -168,16 +168,16 @@ defaults =
     closeTimeout = 1000,
     writeTimeout = 10000,
     maxFragments = 4096
-    }
+  }
 
 -- Where a connection is in its closing handshake.
 @derive(Debug, PartialEq)
 data State
   = Open
   -- A close was sent, and the peer's is awaited.
-    | Closing
+  | Closing
   -- Over, with the code and reason it ended with.
-    | Done Int String
+  | Done Int String
 
 use State.*
 
@@ -207,7 +207,7 @@ record Socket = {
   pieceSize : Int,
   fragments : Int,
   state : State
-  }
+}
 
 -- The subprotocol the server chose, or "" for none.
 @pub
@@ -248,7 +248,7 @@ socket s role c protocol req rest =
     pieceSize = 0,
     fragments = 0,
     state = Open
-    }
+  }
 
 -- --- opening ----------------------------------------------------------------
 
