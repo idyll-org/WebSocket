@@ -120,10 +120,20 @@ parseUrl text =
                 Just j ->
                   case S.toInt (S.drop authority (j + 1)) of
                     Just p ->
-                      Ok (Url { secure = secure, host = unbracket (S.take authority j), port = p, target = target })
+                      Ok (Url {
+                        secure = secure,
+                        host = unbracket (S.take authority j),
+                        port = p,
+                        target = target
+                      })
                     Nothing -> Err ("`" ++ authority ++ "` has a port that is not a number")
                 Nothing ->
-                  Ok (Url { secure = secure, host = unbracket authority, port = defaultPort, target = target })
+                  Ok (Url {
+                    secure = secure,
+                    host = unbracket authority,
+                    port = defaultPort,
+                    target = target
+                  })
 
 -- Whether `c` is printable ASCII, not a space: what a URL is made of.
 visible : Char -> Bool
