@@ -48,7 +48,9 @@ noLineCanBeSlippedIntoTheHandshake u =
 
 @terminating
 drip : Stream -> Int -> () ! {Net, Time | e}
-drip s i = if i > 40 then () else let w = Net.writeText s "H" in let z = sleep 100 in drip s (i + 1)
+drip s i
+  | i > 40 = ()
+  | otherwise = let w = Net.writeText s "H" in let z = sleep 100 in drip s (i + 1)
 
 dripper : Stream -> () ! {Net, Time | e}
 dripper s = let r = Net.read s 4096 in drip s 0
@@ -109,7 +111,9 @@ emptyFragment = #[toUInt8 0; toUInt8 0]
 
 @terminating
 moreEmpties : Socket -> Int -> () ! {Net | e}
-moreEmpties ws i = if i >= 20 then () else let b = raw ws emptyFragment in moreEmpties ws (i + 1)
+moreEmpties ws i
+  | i >= 20 = ()
+  | otherwise = let b = raw ws emptyFragment in moreEmpties ws (i + 1)
 
 manyFragments : Socket -> Result Error Message ! {Net, Random, Time | e}
 manyFragments ws =

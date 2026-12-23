@@ -175,18 +175,17 @@ notToken p = not (isToken p)
 -- that could end its line and start another.
 @pub
 checkClient : Url -> Vector String -> Vector (String, String) -> Maybe String
-checkClient u protocols extra =
-  if not (allVisible u.target)
-    then Just "the target has a space or a control character in it"
-    else if not (allVisible u.host)
-      then Just "the host has a space or a control character in it"
-      else case V.find notToken protocols of
-        Just p -> Just ("the subprotocol `${p:?}` is not a token")
-        Nothing ->
-          case V.find badHeader extra of
-            Just h ->
-              Just ("the header `${fst h:?}` has a name that is not a token, or a line break in its value")
-            Nothing -> Nothing
+checkClient u protocols extra
+  | not (allVisible u.target) = Just "the target has a space or a control character in it"
+  | not (allVisible u.host) = Just "the host has a space or a control character in it"
+  | otherwise =
+    case V.find notToken protocols of
+      Just p -> Just ("the subprotocol `${p:?}` is not a token")
+      Nothing ->
+        case V.find badHeader extra of
+          Just h ->
+            Just ("the header `${fst h:?}` has a name that is not a token, or a line break in its value")
+          Nothing -> Nothing
 
 -- Where the first of `seps` is in `s`, or its length.
 firstOf : Vector String -> String -> Int
@@ -217,8 +216,9 @@ lastIndex : String -> String -> Maybe Int
 lastIndex needle s = lastFrom needle s 0 Nothing
 
 unbracket : String -> String
-unbracket h =
-  if S.startsWith "[" h and S.endsWith "]" h then S.slice h 1 (S.byteLength h - 1) else h
+unbracket h
+  | S.startsWith "[" h and S.endsWith "]" h = S.slice h 1 (S.byteLength h - 1)
+  | otherwise = h
 
 -- The `Host` header's value: the port only where it is not the scheme's own.
 @pub

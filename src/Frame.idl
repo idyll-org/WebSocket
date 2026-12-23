@@ -48,16 +48,14 @@ opcodeBits o =
 -- The opcode four bits name, or `Nothing` for one RFC 6455 reserves.
 @pub
 opcodeOf : Int -> Maybe Opcode
-opcodeOf n =
-  if n == 0
-    then Just Opcode.Continuation
-    else if n == 1
-      then Just Opcode.Text
-      else if n == 2
-        then Just Opcode.Binary
-        else if n == 8
-          then Just Opcode.Close
-          else if n == 9 then Just Opcode.Ping else if n == 10 then Just Opcode.Pong else Nothing
+opcodeOf n
+  | n == 0 = Just Opcode.Continuation
+  | n == 1 = Just Opcode.Text
+  | n == 2 = Just Opcode.Binary
+  | n == 8 = Just Opcode.Close
+  | n == 9 = Just Opcode.Ping
+  | n == 10 = Just Opcode.Pong
+  | otherwise = Nothing
 
 -- Whether `o` is a control frame's: a close, a ping or a pong.
 @pub
@@ -81,12 +79,16 @@ showBytes b = "#[" ++ Std.String.join "; " (shownFrom b 0) ++ "]"
 
 @terminating
 sameFrom : Array UInt8 -> Array UInt8 -> Int -> Bool
-sameFrom x y i =
-  if i >= arrayLen x then True else if byteAt x i == byteAt y i then sameFrom x y (i + 1) else False
+sameFrom x y i
+  | i >= arrayLen x = True
+  | byteAt x i == byteAt y i = sameFrom x y (i + 1)
+  | otherwise = False
 
 @terminating
 shownFrom : Array UInt8 -> Int -> List String
-shownFrom b i = if i >= arrayLen b then #[] else showInt (toInt (byteAt b i)) :: shownFrom b (i + 1)
+shownFrom b i
+  | i >= arrayLen b = #[]
+  | otherwise = showInt (toInt (byteAt b i)) :: shownFrom b (i + 1)
 
 -- A frame, its payload unmasked. Read with `fin`, `opcode` and `payload`.
 @pub
@@ -126,10 +128,10 @@ byteAt b i = arrayGetOr (toUInt8 0) b i
 -- The `n` bytes of `b` from `at`, unmasked with `key`: read in place, and
 -- copied once.
 unmaskAt : Array UInt8 -> Array UInt8 -> Int -> Int -> Array UInt8
-unmaskAt key b at n =
-  if n == 0
-    then bytesEmpty
-    else St.freeze (St.forRange 0 n (\i out ->
+unmaskAt key b at n
+  | n == 0 = bytesEmpty
+  | otherwise =
+    St.freeze (St.forRange 0 n (\i out ->
       St.set out i (bitXor (byteAt b (at + i)) (byteAt key (i % 4)))) (St.newArray n (toUInt8 0)))
 
 -- `payload` XORed with `key`, four bytes repeated over it: masking and
@@ -291,5 +293,6 @@ decode r b at =
 -- is set, which RFC 6455 forbids.
 @terminating
 bigLength : Array UInt8 -> Int -> Int -> Int -> Int
-bigLength b i k acc =
-  if k >= 8 then acc else bigLength b (i + 1) (k + 1) (bitOr (shl acc 8) (byte b i))
+bigLength b i k acc
+  | k >= 8 = acc
+  | otherwise = bigLength b (i + 1) (k + 1) (bitOr (shl acc 8) (byte b i))
