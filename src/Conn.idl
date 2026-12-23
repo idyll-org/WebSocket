@@ -446,12 +446,10 @@ byteIs b i v = toInt (arrayGetOr (toUInt8 0) b i) == v
 
 @terminating
 blankAt : Array UInt8 -> Int -> Maybe Int
-blankAt b i =
-  if i + 3 >= arrayLen b
-    then Nothing
-    else if byteIs b i 13 and byteIs b (i + 1) 10 and byteIs b (i + 2) 13 and byteIs b (i + 3) 10
-      then Just i
-      else blankAt b (i + 1)
+blankAt b i
+  | i + 3 >= arrayLen b = Nothing
+  | byteIs b i 13 and byteIs b (i + 1) 10 and byteIs b (i + 2) 13 and byteIs b (i + 3) 10 = Just i
+  | otherwise = blankAt b (i + 1)
 
 -- `n` random bytes: the masking keys and the handshake's key, and the one
 -- place randomness comes from. RFC 6455 (section 10.3) asks for keys an
@@ -459,8 +457,9 @@ blankAt b i =
 -- cryptographic source, it goes here.
 @terminating
 randomFrom : Int -> Array UInt8 -> Int -> Array UInt8 ! {Random | e}
-randomFrom n acc k =
-  if k >= n then acc else randomFrom n (bytesPush acc (Std.Random.between 0 256)) (k + 1)
+randomFrom n acc k
+  | k >= n = acc
+  | otherwise = randomFrom n (bytesPush acc (Std.Random.between 0 256)) (k + 1)
 
 randomBytes : Int -> Array UInt8 ! {Random | e}
 randomBytes n = randomFrom n bytesEmpty 0
@@ -529,10 +528,10 @@ send ws m =
         Close code why -> Err (Invalid "a close is sent with `close`, not `send`")
 
 control : Socket -> Opcode -> Array UInt8 -> Result Error () ! {Net, Random | e}
-control ws op b =
-  if arrayLen b > maxControl
-    then Err (Invalid ("a control frame carries at most 125 bytes, not " ++ showInt (arrayLen b)))
-    else writeFrame ws (frame True op b)
+control ws op b
+  | arrayLen b > maxControl =
+    Err (Invalid ("a control frame carries at most 125 bytes, not " ++ showInt (arrayLen b)))
+  | otherwise = writeFrame ws (frame True op b)
 
 -- A text message.
 @pub
@@ -760,15 +759,16 @@ rulesOf ws = WebSocket.Frame.rules (ws.role == Server) ws.config.maxMessage
 -- The next frame, or `Nothing` at `deadline`.
 @terminating
 nextFrame : Socket -> Int -> Result Error (Maybe Frame, Socket) ! {Net, Random, Time | e}
-nextFrame ws deadline =
-  if ws.size < ws.need
-    then (case readMore ws deadline of
+nextFrame ws deadline
+  | ws.size < ws.need =
+    case readMore ws deadline of
       Err e -> Err e
       Ok more ->
         if Std.Tuple.fst more
           then nextFrame (Std.Tuple.snd more) deadline
-          else Ok (Nothing, Std.Tuple.snd more))
-    else let
+          else Ok (Nothing, Std.Tuple.snd more)
+  | otherwise =
+    let
       joined = gathered ws
     in case decode (rulesOf joined) joined.buffer joined.pos of
       Decoded.More need -> nextFrame { joined | need = need } deadline
@@ -789,10 +789,10 @@ nextFrame ws deadline =
 -- The bytes read so far as one buffer: as they are where there is one
 -- piece of them, joined once where there are more.
 gathered : Socket -> Socket
-gathered ws =
-  if V.isEmpty ws.parts
-    then ws
-    else let
+gathered ws
+  | V.isEmpty ws.parts = ws
+  | otherwise =
+    let
       rest = if ws.pos == 0 then ws.buffer else bytesSlice ws.buffer ws.pos (arrayLen ws.buffer)
     in let
       all = if arrayLen rest == 0 then ws.parts else V.pushFront ws.parts rest

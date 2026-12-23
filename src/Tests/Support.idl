@@ -107,11 +107,8 @@ raw ws b = let r = Net.write (streamOf ws) b in ()
 @pub(pkg)
 @terminating
 repeated : String -> Int -> String
-repeated s n =
-  if n <= 0
-    then ""
-    else if n == 1
-      then s
-      else let
-        half = repeated s (n / 2)
-      in let two = half ++ half in if n % 2 == 0 then two else two ++ s
+repeated s n
+  | n <= 0 = ""
+  | n == 1 = s
+  | otherwise =
+    let half = repeated s (n / 2) in let two = half ++ half in if n % 2 == 0 then two else two ++ s

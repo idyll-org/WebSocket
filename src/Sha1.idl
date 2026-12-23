@@ -40,10 +40,10 @@ padded msg =
 -- The first 16 words of the schedule: the block's bytes, big-endian.
 @terminating
 load : Array UInt8 -> Int -> Int -> Array UInt32 -> Array UInt32
-load bytes at i w =
-  if i >= 16
-    then w
-    else let
+load bytes at i w
+  | i >= 16 = w
+  | otherwise =
+    let
       byte = \(j : Int) -> toUInt32 (byteAt bytes (at + 4 * i + j))
     in let
       high = bitOr (shl (byte 0) 24) (shl (byte 1) 16)
@@ -52,10 +52,10 @@ load bytes at i w =
 -- The rest of the schedule, from word `i` to word 79.
 @terminating
 schedule : Int -> Array UInt32 -> Array UInt32
-schedule i w =
-  if i >= 80
-    then w
-    else let
+schedule i w
+  | i >= 80 = w
+  | otherwise =
+    let
       x =
         bitXor (bitXor (word w (i - 3)) (word w (i - 8))) (bitXor (word w (i - 14)) (word w (i - 16)))
     in schedule (i + 1) (arrayPush w (rotl x 1))
@@ -63,10 +63,10 @@ schedule i w =
 -- The 80 rounds, from round `i`.
 @terminating
 rounds : Array UInt32 -> Int -> UInt32 -> UInt32 -> UInt32 -> UInt32 -> UInt32 -> List UInt32
-rounds w i a b c d e =
-  if i >= 80
-    then #[a, b, c, d, e]
-    else let
+rounds w i a b c d e
+  | i >= 80 = #[a, b, c, d, e]
+  | otherwise =
+    let
       f =
         if i < 20
           then bitOr (bitAnd b c) (bitAnd (bitNot b) d)
@@ -110,7 +110,9 @@ initial =
 
 @terminating
 blocks : Array UInt8 -> Array UInt32 -> Int -> Array UInt32
-blocks p state at = if at >= arrayLen p then state else blocks p (compress state p at) (at + 64)
+blocks p state at
+  | at >= arrayLen p = state
+  | otherwise = blocks p (compress state p at) (at + 64)
 
 -- The 20-byte SHA-1 digest of `msg`.
 @pub
