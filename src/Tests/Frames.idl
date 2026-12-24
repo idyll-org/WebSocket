@@ -29,7 +29,6 @@ anUnmaskedText : () -> () ! Test
 anUnmaskedText u =
   let
     wire = bytes #[129, 5, 72, 101, 108, 108, 111]
-  in let
     a = assertBytes (encode (frame Opcode.Text True hello) bytesEmpty) wire "written"
   in assertEq (decode fromServer wire 0) (Decoded.Got (frame Opcode.Text True hello) 7) "read"
 
@@ -39,9 +38,7 @@ aMaskedText : () -> () ! Test
 aMaskedText u =
   let
     key = bytes #[55, 250, 33, 61]
-  in let
     wire = bytes #[129, 133, 55, 250, 33, 61, 127, 159, 77, 81, 88]
-  in let
     a = assertBytes (encode (frame Opcode.Text True hello) key) wire "written"
   in assertEq (decode fromClient wire 0) (Decoded.Got (frame Opcode.Text True hello) 11) "read"
 
@@ -51,7 +48,6 @@ aFragmentedText : () -> () ! Test
 aFragmentedText u =
   let
     wire = bytes #[1, 3, 72, 101, 108, 128, 2, 108, 111]
-  in let
     a =
       assertEq (decode fromServer wire 0) (Decoded.Got (frame Opcode.Text False (stringToBytes "Hel")) 5) "first"
   in assertEq (decode fromServer wire 5) (Decoded.Got (frame Opcode.Continuation True (stringToBytes "lo")) 9) "second"
@@ -62,9 +58,7 @@ aPingAndItsPong : () -> () ! Test
 aPingAndItsPong u =
   let
     ping = bytes #[137, 5, 72, 101, 108, 108, 111]
-  in let
     pong = bytes #[138, 133, 55, 250, 33, 61, 127, 159, 77, 81, 88]
-  in let
     a = assertBytes (encode (frame Opcode.Ping True hello) bytesEmpty) ping "ping"
   in assertBytes (encode (frame Opcode.Pong True hello) (bytes #[55, 250, 33, 61])) pong "pong"
 
@@ -80,12 +74,9 @@ theThreeLengths : () -> () ! Test
 theThreeLengths u =
   let
     a = assertBytes (headOf 125) (bytes #[130, 125, 0, 0, 0, 0, 0, 0, 0, 0]) "125 in seven bits"
-  in let
     b = assertBytes (headOf 126) (bytes #[130, 126, 0, 126, 0, 0, 0, 0, 0, 0]) "126 in sixteen"
-  in let
     c =
       assertBytes (headOf 256) (bytes #[130, 126, 1, 0, 0, 0, 0, 0, 0, 0]) "256, RFC 6455's example"
-  in let
     d =
       assertBytes (headOf 65535) (bytes #[130, 126, 255, 255, 0, 0, 0, 0, 0, 0]) "65535 in sixteen"
   in assertBytes (headOf 65536) (bytes #[
@@ -105,7 +96,6 @@ readsBack : Int -> Bool
 readsBack n =
   let
     f = frame Opcode.Binary True (zeros n)
-  in let
     wire = encode f (bytes #[1, 2, 3, 4])
   in decode fromClient wire 0 == Decoded.Got f (arrayLen wire)
 
@@ -129,11 +119,8 @@ aFrameNotYetWhole : () -> () ! Test
 aFrameNotYetWhole u =
   let
     wire = bytes #[129, 133, 55, 250, 33, 61, 127, 159, 77, 81, 88]
-  in let
     a = assertEq (decode fromClient (bytesSlice wire 0 1) 0) (Decoded.More 2) "one byte"
-  in let
     b = assertEq (decode fromClient (bytesSlice wire 0 4) 0) (Decoded.More 6) "part of the key"
-  in let
     c =
       assertEq (decode fromServer (bytes #[
         130,
@@ -153,21 +140,13 @@ whatAFrameMayNotBe : () -> () ! Test
 whatAFrameMayNotBe u =
   let
     a = assertEq (refused fromServer #[131, 0]) 1002 "opcode 3 is reserved"
-  in let
     b = assertEq (refused fromServer #[139, 0]) 1002 "opcode 0xB is reserved"
-  in let
     c = assertEq (refused fromServer #[193, 0]) 1002 "RSV1, with no extension"
-  in let
     d = assertEq (refused fromServer #[145, 0]) 1002 "RSV3"
-  in let
     e = assertEq (refused fromServer #[9, 0]) 1002 "a fragmented ping"
-  in let
     f = assertEq (refused fromServer #[137, 126, 0, 126]) 1002 "a ping of 126 bytes"
-  in let
     g = assertEq (refused fromServer #[129, 128, 1, 2, 3, 4]) 1002 "a server's frame, masked"
-  in let
     h = assertEq (refused fromClient #[129, 0]) 1002 "a client's frame, unmasked"
-  in let
     i =
       assertEq (refused fromServer #[
         130,

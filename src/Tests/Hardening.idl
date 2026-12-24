@@ -34,12 +34,10 @@ noLineCanBeSlippedIntoTheHandshake u =
       assertTrue (isInvalid (connectWith { defaults | headers = V.fromList #[
         ("X-A", "1\r\nX-Injected: yes")
       ] } "ws://127.0.0.1:1/")) "a header's value"
-  in let
     b =
       assertTrue (isInvalid (connectWith { defaults | headers = V.fromList #[
         ("X A", "1")
       ] } "ws://127.0.0.1:1/")) "a header's name"
-  in let
     c =
       assertTrue (isInvalid (connectWith { defaults | protocols = V.fromList #[
         "chat\r\nX-Injected3: yes"
@@ -50,7 +48,11 @@ noLineCanBeSlippedIntoTheHandshake u =
 drip : Stream -> Int -> () ! {Net, Time | e}
 drip s i
   | i > 40 = ()
-  | otherwise = let w = Net.writeText s "H" in let z = sleep 100 in drip s (i + 1)
+  | otherwise =
+    let
+      w = Net.writeText s "H"
+      z = sleep 100
+    in drip s (i + 1)
 
 dripper : Stream -> () ! {Net, Time | e}
 dripper s = let r = Net.read s 4096 in drip s 0
@@ -94,7 +96,11 @@ closeAsMessage : String -> Result Error () ! {Net, Random, Time | e}
 closeAsMessage url =
   case connect url of
     Err e -> Err e
-    Ok ws -> let r = send ws (Close 1000 "bye") in let c = close ws 1000 "" in r
+    Ok ws ->
+      let
+        r = send ws (Close 1000 "bye")
+        c = close ws 1000 ""
+      in r
 
 @test
 aCloseIsNotSentAsAMessage : () -> () ! Eff
@@ -117,7 +123,10 @@ moreEmpties ws i
 
 manyFragments : Socket -> Result Error Message ! {Net, Random, Time | e}
 manyFragments ws =
-  let a = raw ws #[toUInt8 1; toUInt8 0] in let c = moreEmpties ws 0 in nextMessage ws
+  let
+    a = raw ws #[toUInt8 1; toUInt8 0]
+    c = moreEmpties ws 0
+  in nextMessage ws
 
 fewFragments : String -> Result Error Message ! {Net, Random, Time | e}
 fewFragments url =
@@ -179,23 +188,16 @@ aServerReadsOnlyCleanHeads : () -> () ! Eff
 aServerReadsOnlyCleanHeads u =
   let
     a = assertTrue (S.startsWith "HTTP/1.1 101" (answerTo (good ++ "\r\n"))) "a clean one is taken"
-  in let
     b = assertTrue (S.startsWith "HTTP/1.1 400" (answerTo (good ++ "Host: y\r\n\r\n"))) "two Hosts"
-  in let
     c =
       assertTrue (S.startsWith "HTTP/1.1 400" (answerTo (good ++ "Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\n\r\n"))) "two keys"
-  in let
     d =
       assertTrue (S.startsWith "HTTP/1.1 400" (answerTo (good ++ "X-A: 1\r\n folded\r\n\r\n"))) "obs-fold"
-  in let
     e =
       assertTrue (S.startsWith "HTTP/1.1 400" (answerTo (good ++ "no colon here\r\n\r\n"))) "no colon"
-  in let
     f =
       assertTrue (S.startsWith "HTTP/1.1 400" (answerTo (good ++ "X-A: 1\r2\r\n\r\n"))) "a bare CR"
-  in let
     post = answerTo ("POST" ++ S.drop good 3 ++ "\r\n")
-  in let
     g = assertTrue (S.startsWith "HTTP/1.1 405 Method Not Allowed" post) "405"
   in assertTrue (S.contains "Allow: GET" post) "saying what is"
 
@@ -225,10 +227,8 @@ aServerReadsOnlyTokenNamesAndCleanLines u =
   let
     a =
       assertTrue (S.startsWith "HTTP/1.1 400" (answerTo (good ++ "X-A: 1\nX-B: 2\r\n\r\n"))) "a bare LF"
-  in let
     b =
       assertTrue (S.startsWith "HTTP/1.1 400" (answerTo (good ++ "Origin : x\r\n\r\n"))) "a space before the colon"
-  in let
     c =
       assertTrue (S.startsWith "HTTP/1.1 400" (answerTo (good ++ "X Y: z\r\n\r\n"))) "a space in the name"
   in assertTrue (S.startsWith "HTTP/1.1 400" (answerTo (good ++ "X-A: 1\x7F\r\n\r\n"))) "DEL in a value"

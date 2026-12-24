@@ -147,34 +147,22 @@ encode : Frame -> Array UInt8 -> Array UInt8
 encode f key =
   let
     p = f.payload
-  in let
     n = arrayLen p
-  in let
     masked = arrayLen key == 4
-  in let
     maskBit = if masked then 128 else 0
-  in let
     lenBytes = if n < 126 then 0 else if n < 65536 then 2 else 8
-  in let
     start = 2 + lenBytes + (if masked then 4 else 0)
-  in let
     seven = if lenBytes == 0 then n else if lenBytes == 2 then 126 else 127
-  in let
     out0 = St.newArray (start + n) (toUInt8 0)
-  in let
     out1 = St.set out0 0 (toUInt8 (bitOr (if f.fin then 128 else 0) (opcodeBits f.opcode)))
-  in let
     out2 = St.set out1 1 (toUInt8 (bitOr maskBit seven))
-  in let
     out3 =
       St.forRange 0 lenBytes (\k out ->
         St.set out (2 + k) (toUInt8 (shr n (8 * (lenBytes - 1 - k))))) out2
-  in let
     out4 =
       if masked
         then St.forRange 0 4 (\k out -> St.set out (2 + lenBytes + k) (byteAt key k)) out3
         else out3
-  in let
     out5 =
       if masked
         then St.forRange 0 n (\i out ->
@@ -234,19 +222,12 @@ decode r b at =
     then Decoded.More 2
     else let
       b0 = byte b at
-    in let
       b1 = byte b (at + 1)
-    in let
       isFin = bitAnd b0 128 != 0
-    in let
       rsv = bitAnd b0 112
-    in let
       masked = bitAnd b1 128 != 0
-    in let
       len7 = bitAnd b1 127
-    in let
       lenBytes = if len7 == 126 then 2 else if len7 == 127 then 8 else 0
-    in let
       headLen = 2 + lenBytes + (if masked then 4 else 0)
     in case opcodeOf (bitAnd b0 15) of
       Nothing -> Decoded.Bad 1002 "a reserved opcode, ${bitAnd b0 15}"
@@ -280,7 +261,6 @@ decode r b at =
                           then Decoded.More (headLen + len)
                           else let
                             start = at + headLen
-                          in let
                             body =
                               if masked
                                 then unmaskAt (bytesSlice b (start - 4) start) b start len

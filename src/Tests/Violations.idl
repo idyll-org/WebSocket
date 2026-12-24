@@ -118,7 +118,6 @@ aCloseCodeNoPeerSends : () -> () ! Eff
 aCloseCodeNoPeerSends u =
   let
     a = refusedWith 1002 (bytes #[136, 2, 3, 237]) "1005 on the wire"
-  in let
     b = refusedWith 1002 (bytes #[136, 2, 3, 231]) "999"
   in refusedWith 1002 (bytes #[136, 2, 7, 208]) "2000"
 
@@ -128,13 +127,9 @@ aMessageTooLarge : () -> () ! Eff
 aMessageTooLarge u =
   let
     small = { defaults | maxMessage = 1000 }
-  in let
     one = bytesConcat (bytes #[130, 126, 7, 208]) (zeros 2000)
-  in let
     frag = bytesConcat (bytes #[2, 126, 1, 144]) (zeros 400)
-  in let
     cont = bytesConcat (bytes #[0, 126, 1, 144]) (zeros 400)
-  in let
     a = assertEq (failure small one) (1009, 1009) "one frame"
   in assertEq (failure small (bytesConcat (bytesConcat frag cont) cont)) (1009, 1009) "three fragments"
 
@@ -170,7 +165,6 @@ aPingBetweenFragments u =
       let
         a =
           assertEq (Std.Tuple.fst (Std.Tuple.fst got)) (Ok (Ping (stringToBytes "!"))) "the ping first"
-      in let
         b = assertEq (Std.Tuple.snd (Std.Tuple.fst got)) (Ok (Text "Hello")) "then the text"
       in assertEq (Std.Tuple.snd got) (Ok (Pong (stringToBytes "!"))) "the pong went"
 
@@ -216,9 +210,9 @@ unmaskedClient url =
         Ok s ->
           let
             w = Net.writeText s (request u "dGhlIHNhbXBsZSBub25jZQ==" V.empty V.empty)
-          in let
             h = Net.read s 4096
-          in let x = Net.write s (bytes #[129, 1, 97]) in closeCodeOn s bytesEmpty
+            x = Net.write s (bytes #[129, 1, 97])
+          in closeCodeOn s bytesEmpty
 
 isProtocol1002 : Result Error Message -> Bool
 isProtocol1002 r = protocolCode r == 1002

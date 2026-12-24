@@ -51,7 +51,8 @@ roundTrips c url =
     Ok ws ->
       let
         back = L.map (\(m : Message) -> let s = send ws m in nextMessage ws) sent
-      in let x = close ws 1000 "done" in back
+        x = close ws 1000 "done"
+      in back
 
 expected : List (Result Error Message)
 expected = L.map (\(m : Message) -> Ok m) sent
@@ -84,7 +85,9 @@ pingClient url =
     Ok ws ->
       let
         p = ping ws (stringToBytes "are you there")
-      in let m = nextMessage ws in let c = close ws 1000 "" in m
+        m = nextMessage ws
+        c = close ws 1000 ""
+      in m
 
 @test
 aPingIsAnsweredWithAPong : () -> () ! Eff
@@ -95,7 +98,11 @@ aPingIsAnsweredWithAPong u =
 
 pingingServer : Socket -> Result Error Message ! {Net, Random, Time | e}
 pingingServer ws =
-  let p = ping ws (stringToBytes "ping!") in let m = nextMessage ws in let c = close ws 1000 "" in m
+  let
+    p = ping ws (stringToBytes "ping!")
+    m = nextMessage ws
+    c = close ws 1000 ""
+  in m
 
 firstThenOne : String -> Result Error Message ! {Net, Random, Time | e}
 firstThenOne url =
@@ -145,9 +152,7 @@ theServerCloses u =
         (m, again, sentToo) ->
           let
             a = assertEq m (Ok (Close 1001 "going away")) "the close"
-          in let
             b = assertEq again (Err (Closed 1001 "going away")) "nothing after it"
-          in let
             c = assertEq sentToo (Err (Closed 1001 "going away")) "nor sent"
           in assertEq (Std.Tuple.snd got) (Ok ()) "the server's close was answered"
 
@@ -178,7 +183,10 @@ tokenClient url =
 
 whatWasAsked : Socket -> (String, Maybe String) ! {Net, Random, Time | e}
 whatWasAsked ws =
-  let m = next ws in let r = requestOf ws in (requestTarget r, header "x-token" (requestHeaders r))
+  let
+    m = next ws
+    r = requestOf ws
+  in (requestTarget r, header "x-token" (requestHeaders r))
 
 -- What a client asked for reaches the server: its target and headers.
 @test
@@ -196,9 +204,9 @@ slowSender : Socket -> Result Error Message ! {Net, Random, Time | e}
 slowSender ws =
   let
     a = raw ws (bytesSlice patience 0 5)
-  in let
     b = sleep 400
-  in let c = raw ws (bytesSlice patience 5 (arrayLen patience)) in nextMessage ws
+    c = raw ws (bytesSlice patience 5 (arrayLen patience))
+  in nextMessage ws
 
 waiter : String -> (Result Error (Maybe Message), Result Error Message) ! {Net, Random, Time | e}
 waiter url =
@@ -210,7 +218,8 @@ waiter url =
         Ok got ->
           let
             later = nextMessage (Std.Tuple.snd got)
-          in let c = close (Std.Tuple.snd got) 1000 "" in (Ok (Std.Tuple.fst got), later)
+            c = close (Std.Tuple.snd got) 1000 ""
+          in (Ok (Std.Tuple.fst got), later)
 
 -- A wait that runs out answers `Nothing`, and keeps what it read: a frame
 -- cut in two and sent with a pause comes whole.
@@ -240,11 +249,10 @@ forbidden url =
     Ok ws ->
       let
         big = ping ws (noise 128)
-      in let
         code = close ws 1005 ""
-      in let
         long = close ws 1000 (repeated "x" 124)
-      in let c = close ws 1000 "" in #[big, code, long]
+        c = close ws 1000 ""
+      in #[big, code, long]
 
 -- Asking to send what no endpoint may.
 @test
@@ -324,7 +332,6 @@ aServerRefusesAnOldVersion u =
     Ok got ->
       let
         a = assertTrue (S.startsWith "HTTP/1.1 426 Upgrade Required" (Std.Tuple.fst got)) "426"
-      in let
         b = assertTrue (S.contains "Sec-WebSocket-Version: 13" (Std.Tuple.fst got)) "says which"
       in assertTrue (isHandshakeError (Std.Tuple.snd got)) "the server's error"
 
@@ -347,9 +354,7 @@ overTls : () -> () ! Eff
 overTls u =
   let
     cert = here "tests/tls/server.pem"
-  in let
     key = here "tests/tls/server.key"
-  in let
     ca = here "tests/tls/ca.pem"
   in case rawSession (tlsEcho cert key) (\(url : String) ->
     roundTrips { defaults | authority = ca } ("wss" ++ S.drop url 2)) of
@@ -380,7 +385,6 @@ anUntrustedCertificate : () -> () ! Eff
 anUntrustedCertificate u =
   let
     cert = here "tests/tls/server.pem"
-  in let
     key = here "tests/tls/server.key"
   in case rawSession (tlsOnly cert key) (\(url : String) -> connect ("wss" ++ S.drop url 2)) of
     Err why -> failWith why

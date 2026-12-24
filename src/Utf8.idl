@@ -37,7 +37,6 @@ validFrom b i
   | otherwise =
     let
       c = at b i
-    in let
       size = width c
     in if size == 0
       then False
