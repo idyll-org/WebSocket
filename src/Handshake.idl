@@ -94,15 +94,10 @@ parseUrl text =
     Just i ->
       let
         scheme = S.toLower (S.take text i)
-      in let
         rest = S.drop text (i + 3)
-      in let
         cut = firstOf (V.fromList #["/", "?"]) rest
-      in let
         authority = S.take rest cut
-      in let
         path = S.drop rest cut
-      in let
         target = if S.startsWith "?" path then "/" ++ path else if path == "" then "/" else path
       in if scheme != "ws" and scheme != "wss"
         then Err ("`" ++ scheme ++ "` is not ws or wss")
@@ -114,7 +109,6 @@ parseUrl text =
               then Err ("`" ++ text ++ "` has no host")
               else let
                 secure = scheme == "wss"
-              in let
                 defaultPort = if secure then 443 else 80
               in case lastColon authority of
                 Just j ->
@@ -242,7 +236,6 @@ request u key protocols extra =
       if V.isEmpty protocols
         then V.empty
         else V.fromList #[("Sec-WebSocket-Protocol", S.join ", " (V.toList protocols))]
-  in let
     base =
       V.fromList #[
         ("Host", hostHeader u),
@@ -251,7 +244,6 @@ request u key protocols extra =
         ("Sec-WebSocket-Key", key),
         ("Sec-WebSocket-Version", "13")
       ]
-  in let
     all = V.append (V.append base offered) extra
   in "GET " ++ u.target ++ " HTTP/1.1\r\n" ++ headLines all ++ "\r\n"
 
@@ -305,7 +297,6 @@ strictHead : String -> Maybe String
 strictHead text =
   let
     all = V.fromList (S.split "\r\n" text)
-  in let
     lines = V.drop all 1
   in if V.any hasCr all
     then Just "a bare CR"
@@ -362,7 +353,6 @@ checkResponse : Head -> String -> Vector String -> Result String String
 checkResponse h key protocols =
   let
     words = V.fromList (S.split " " h.start)
-  in let
     status = V.getOr "" words 1
   in if not (S.startsWith "HTTP/1.1" h.start)
     then Err ("not an HTTP/1.1 response: `" ++ h.start ++ "`")
@@ -423,7 +413,6 @@ checkRequest : Head -> Result (Int, String) (Request, String)
 checkRequest h =
   let
     words = V.fromList (S.split " " h.start)
-  in let
     key = getHeader h "Sec-WebSocket-Key"
   in if V.getOr "" words 0 != "GET"
     then Err (405, "a WebSocket handshake is a GET")
@@ -471,11 +460,9 @@ refusal status why =
         else if status == 426
           then "Upgrade Required"
           else if status == 431 then "Request Header Fields Too Large" else "Bad Request"
-  in let
     extra =
       if status == 426
         then "Sec-WebSocket-Version: 13\r\nUpgrade: websocket\r\n"
         else if status == 405 then "Allow: GET\r\n" else ""
-  in let
     body = why ++ "\n"
   in "HTTP/1.1 " ++ showInt status ++ " " ++ phrase ++ "\r\n" ++ extra ++ "Content-Type: text/plain\r\nContent-Length: " ++ showInt (S.byteLength body) ++ "\r\nConnection: close\r\n\r\n" ++ body

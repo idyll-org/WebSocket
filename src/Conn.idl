@@ -280,9 +280,7 @@ open u c =
     Ok plain ->
       let
         deadline = clock () + max 1 c.handshakeTimeout
-      in let
         t = Net.setTimeout plain (max 1 c.handshakeTimeout)
-      in let
         secured =
           if Hs.urlSecure u then Tls.connectTrusting plain (Hs.urlHost u) c.authority else Ok plain
       in case secured of
@@ -296,9 +294,7 @@ clientHandshake : Stream -> Config -> Url -> Int -> Result Error Socket ! {Net, 
 clientHandshake s c u deadline =
   let
     key = Hs.keyOf (randomBytes 16)
-  in let
     text = Hs.request u key c.protocols (Config.headers c)
-  in let
     t = Net.setTimeout s (max 1 (deadline - clock ()))
   in case Net.writeText s text of
     Err why -> Err (Io why)
@@ -335,13 +331,12 @@ acceptWith c s =
     Err e ->
       let
         w = if isTooLong e then Net.writeText s (Hs.refusal 431 tooLong) else Ok ()
-      in let x = Net.close s in Err e
+        x = Net.close s
+      in Err e
     Ok got ->
       let
         text = bytesToString (Std.Tuple.fst got)
-      in let
         h = Hs.parseHead text
-      in let
         checked =
           case Hs.strictHead text of
             Just why -> Err (400, why)
@@ -350,16 +345,15 @@ acceptWith c s =
         Err refused ->
           let
             w = Net.writeText s (Hs.refusal (Std.Tuple.fst refused) (Std.Tuple.snd refused))
-          in let x = Net.close s in Err (Handshake (Std.Tuple.snd refused))
+            x = Net.close s
+          in Err (Handshake (Std.Tuple.snd refused))
         Ok ok ->
           let
             offered =
               V.map S.trim (V.fromList (S.split "," (M.withDefault "" (Hs.header "Sec-WebSocket-Protocol" (Hs.headHeaders h)))))
-          in let
             chosen =
               V.getOr "" (V.filter (\(p : String) ->
                 V.any (\(q : String) -> q == p) c.protocols) offered) 0
-          in let
             t = Net.setTimeout s (max 1 c.writeTimeout)
           in case Net.writeText s (Hs.response (Std.Tuple.snd ok) chosen) of
             Err why -> let x = Net.close s in Err (Io why)
@@ -381,7 +375,6 @@ serveOn l c handler =
     Ok accepted ->
       let
         s = Std.Tuple.fst accepted
-      in let
         t =
           Thread.spawn (\(u : ()) ->
             Http.onItsOwn (\(v : ()) ->
@@ -470,7 +463,6 @@ writeFrame : Socket -> Frame -> Result Error () ! {Net, Random | e}
 writeFrame ws f =
   let
     key = if ws.role == Client then randomBytes 4 else bytesEmpty
-  in let
     t = Net.setTimeout ws.stream (max 1 ws.config.writeTimeout)
   in case Net.write ws.stream (encode f key) of
     Err why -> Err (Io why)
@@ -491,9 +483,7 @@ writePieces
 writePieces ws op payload size at first =
   let
     n = arrayLen payload
-  in let
     to = min n (at + size)
-  in let
     f = frame (to >= n) (if first then op else Opcode.Continuation) (bytesSlice payload at to)
   in case writeFrame ws f of
     Err e -> Err e
@@ -504,7 +494,6 @@ writeData : Socket -> Opcode -> Array UInt8 -> Result Error () ! {Net, Random | 
 writeData ws op payload =
   let
     n = arrayLen payload
-  in let
     size = ws.config.fragmentSize
   in if size <= 0 or n <= size
     then writeFrame ws (frame True op payload)
@@ -684,7 +673,6 @@ piece : Socket -> Opcode -> Frame -> Result Error (Maybe Message, Socket) ! {Net
 piece ws op f =
   let
     size = ws.pieceSize + arrayLen f.payload
-  in let
     count = ws.fragments + 1
   in if size > ws.config.maxMessage
     then failWith ws 1009 ("a message of more than the " ++ showInt ws.config.maxMessage ++ " bytes allowed")
@@ -697,7 +685,6 @@ piece ws op f =
         else let
           whole =
             if V.isEmpty ws.pieces then f.payload else joinAll (V.pushBack ws.pieces f.payload)
-        in let
           after = { ws | partOp = Nothing, pieces = V.empty, pieceSize = 0, fragments = 0 }
         in if op == Opcode.Text
           then (if Utf8.valid whole
@@ -711,12 +698,10 @@ closing : Socket -> Array UInt8 -> Result Error (Maybe Message, Socket) ! {Net, 
 closing ws payload =
   let
     n = arrayLen payload
-  in let
     code =
       if n >= 2
         then toInt (arrayGetOr (toUInt8 0) payload 0) * 256 + toInt (arrayGetOr (toUInt8 0) payload 1)
         else 1005
-  in let
     reason = if n > 2 then bytesSlice payload 2 n else bytesEmpty
   in if n == 1
     then failWith ws 1002 "a close frame of one byte"
@@ -731,9 +716,7 @@ closing ws payload =
                 then bytesSlice payload 0 2
                 else bytesEmpty))
               else Ok ()
-        in let
           x = Net.close ws.stream
-        in let
           why = bytesToString reason
         in Ok (Just (Close code why), { ws | state = Done code why })
 
@@ -743,14 +726,14 @@ failWith : Socket -> Int -> String -> Result Error (Maybe Message, Socket) ! {Ne
 failWith ws code why =
   let
     short = if S.byteLength why > 123 then S.take why 123 else why
-  in let
     sent =
       if ws.state == Open
         then (case closePayload code short of
           Ok p -> writeFrame ws (frame True Opcode.Close p)
           Err e -> Err e)
         else Ok ()
-  in let x = Net.close ws.stream in Err (Protocol code why)
+    x = Net.close ws.stream
+  in Err (Protocol code why)
 
 -- What a peer of this socket's may send.
 rulesOf : Socket -> Rules
@@ -775,7 +758,6 @@ nextFrame ws deadline
       Decoded.Got f used ->
         let
           left = joined.size - (used - joined.pos)
-        in let
           after =
             if left == 0
               then { joined | buffer = bytesEmpty, pos = 0, size = 0, need = 2 }
@@ -794,7 +776,6 @@ gathered ws
   | otherwise =
     let
       rest = if ws.pos == 0 then ws.buffer else bytesSlice ws.buffer ws.pos (arrayLen ws.buffer)
-    in let
       all = if arrayLen rest == 0 then ws.parts else V.pushFront ws.parts rest
     in { ws | buffer = joinAll all, pos = 0, parts = V.empty }
 

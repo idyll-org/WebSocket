@@ -53,7 +53,11 @@ serveOne : Listener -> (script : Stream -> a ! Runtime) -> Result String a ! Run
 serveOne l script =
   case Net.accept l of
     Err why -> Err ("accept: " ++ why)
-    Ok accepted -> let s = Std.Tuple.fst accepted in let t = Net.setTimeout s 5000 in Ok (script s)
+    Ok accepted ->
+      let
+        s = Std.Tuple.fst accepted
+        t = Net.setTimeout s 5000
+      in Ok (script s)
 
 -- The same with the stream as it was accepted, before any handshake.
 @pub(pkg)
@@ -70,9 +74,7 @@ rawSession script client =
         Ok p ->
           let
             server = Thread.spawn (\(u : ()) -> serveOne l script)
-          in let
             mine = client ("ws://127.0.0.1:" ++ showInt p ++ "/test")
-          in let
             x = Net.closeListener l
           in case Thread.await server of
             Err why -> Err why
@@ -111,4 +113,7 @@ repeated s n
   | n <= 0 = ""
   | n == 1 = s
   | otherwise =
-    let half = repeated s (n / 2) in let two = half ++ half in if n % 2 == 0 then two else two ++ s
+    let
+      half = repeated s (n / 2)
+      two = half ++ half
+    in if n % 2 == 0 then two else two ++ s
