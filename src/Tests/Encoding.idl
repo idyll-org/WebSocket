@@ -17,25 +17,23 @@ bytes xs = arrayFromList (Std.Collections.List.map toUInt8 xs)
 @test
 wellFormed : () -> () ! Test
 wellFormed u =
-  let
-    a = ok (stringToBytes "") "empty"
-    b = ok (stringToBytes "hello") "ASCII"
-    c = ok (stringToBytes "κόσμε") "Greek"
-    d = ok (bytes #[240, 159, 152, 128]) "an emoji, four bytes"
-    e = ok (bytes #[237, 159, 191]) "U+D7FF, just below the surrogates"
-    f = ok (bytes #[238, 128, 128]) "U+E000, just above them"
+  let a = ok (stringToBytes "") "empty"
+      b = ok (stringToBytes "hello") "ASCII"
+      c = ok (stringToBytes "κόσμε") "Greek"
+      d = ok (bytes #[240, 159, 152, 128]) "an emoji, four bytes"
+      e = ok (bytes #[237, 159, 191]) "U+D7FF, just below the surrogates"
+      f = ok (bytes #[238, 128, 128]) "U+E000, just above them"
   in ok (bytes #[244, 143, 191, 191]) "U+10FFFF, the last"
 
 @test
 illFormed : () -> () ! Test
 illFormed u =
-  let
-    a = bad (bytes #[128]) "a lone continuation byte"
-    b = bad (bytes #[192, 128]) "an overlong NUL"
-    c = bad (bytes #[224, 128, 175]) "an overlong slash"
-    d = bad (bytes #[237, 160, 128]) "a surrogate"
-    e = bad (bytes #[244, 144, 128, 128]) "past U+10FFFF"
-    f = bad (bytes #[245, 128, 128, 128]) "a lead byte no sequence starts with"
-    g = bad (bytes #[226, 130]) "a sequence cut short"
-    h = bad (bytes #[206, 186, 225, 189]) "cut short after a good character"
+  let a = bad (bytes #[128]) "a lone continuation byte"
+      b = bad (bytes #[192, 128]) "an overlong NUL"
+      c = bad (bytes #[224, 128, 175]) "an overlong slash"
+      d = bad (bytes #[237, 160, 128]) "a surrogate"
+      e = bad (bytes #[244, 144, 128, 128]) "past U+10FFFF"
+      f = bad (bytes #[245, 128, 128, 128]) "a lead byte no sequence starts with"
+      g = bad (bytes #[226, 130]) "a sequence cut short"
+      h = bad (bytes #[206, 186, 225, 189]) "cut short after a good character"
   in bad (bytes #[255]) "0xFF"

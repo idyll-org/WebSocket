@@ -278,11 +278,12 @@ open u c =
   case Net.connect (Hs.urlHost u) (Hs.urlPort u) of
     Err why -> Err (Io why)
     Ok plain ->
-      let
-        deadline = clock () + max 1 c.handshakeTimeout
-        t = Net.setTimeout plain (max 1 c.handshakeTimeout)
-        secured =
-          if Hs.urlSecure u then Tls.connectTrusting plain (Hs.urlHost u) c.authority else Ok plain
+      let deadline = clock () + max 1 c.handshakeTimeout
+          t = Net.setTimeout plain (max 1 c.handshakeTimeout)
+          secured =
+            if Hs.urlSecure u
+              then Tls.connectTrusting plain (Hs.urlHost u) c.authority
+              else Ok plain
       in case secured of
         Err why -> let x = Net.close plain in Err (Io why)
         Ok s ->
@@ -292,23 +293,20 @@ open u c =
 
 clientHandshake : Stream -> Config -> Url -> Int -> Result Error Socket ! {Net, Random, Time | e}
 clientHandshake s c u deadline =
-  let
-    key = Hs.keyOf (randomBytes 16)
-    text = Hs.request u key c.protocols (Config.headers c)
-    t = Net.setTimeout s (max 1 (deadline - clock ()))
+  let key = Hs.keyOf (randomBytes 16)
+      text = Hs.request u key c.protocols (Config.headers c)
+      t = Net.setTimeout s (max 1 (deadline - clock ()))
   in case Net.writeText s text of
     Err why -> Err (Io why)
     Ok v ->
       case readHead s bytesEmpty 0 deadline of
         Err e -> Err e
         Ok got ->
-          let
-            h = Hs.parseHead (bytesToString (Std.Tuple.fst got))
+          let h = Hs.parseHead (bytesToString (Std.Tuple.fst got))
           in case Hs.checkResponse h key c.protocols of
             Err why -> Err (Handshake why)
             Ok chosen ->
-              let
-                t2 = Net.setTimeout s 0
+              let t2 = Net.setTimeout s 0
               in Ok (socket s Client c chosen (Hs.requestFor (Hs.urlTarget u) (Hs.headHeaders h)) (Std.Tuple.snd got))
 
 -- The handshake a client sent on `s`, a stream a listener took, answered:
@@ -325,41 +323,35 @@ isTooLong e = e == Handshake tooLong
 @pub
 acceptWith : Config -> Stream -> Result Error Socket ! {Net, Time | e}
 acceptWith c s =
-  let
-    deadline = clock () + max 1 c.handshakeTimeout
+  let deadline = clock () + max 1 c.handshakeTimeout
   in case readHead s bytesEmpty 0 deadline of
     Err e ->
-      let
-        w = if isTooLong e then Net.writeText s (Hs.refusal 431 tooLong) else Ok ()
-        x = Net.close s
+      let w = if isTooLong e then Net.writeText s (Hs.refusal 431 tooLong) else Ok ()
+          x = Net.close s
       in Err e
     Ok got ->
-      let
-        text = bytesToString (Std.Tuple.fst got)
-        h = Hs.parseHead text
-        checked =
-          case Hs.strictHead text of
-            Just why -> Err (400, why)
-            Nothing -> Hs.checkRequest h
+      let text = bytesToString (Std.Tuple.fst got)
+          h = Hs.parseHead text
+          checked =
+            case Hs.strictHead text of
+              Just why -> Err (400, why)
+              Nothing -> Hs.checkRequest h
       in case checked of
         Err refused ->
-          let
-            w = Net.writeText s (Hs.refusal (Std.Tuple.fst refused) (Std.Tuple.snd refused))
-            x = Net.close s
+          let w = Net.writeText s (Hs.refusal (Std.Tuple.fst refused) (Std.Tuple.snd refused))
+              x = Net.close s
           in Err (Handshake (Std.Tuple.snd refused))
         Ok ok ->
-          let
-            offered =
-              V.map S.trim (V.fromList (S.split "," (M.withDefault "" (Hs.header "Sec-WebSocket-Protocol" (Hs.headHeaders h)))))
-            chosen =
-              V.getOr "" (V.filter (\(p : String) ->
-                V.any (\(q : String) -> q == p) c.protocols) offered) 0
-            t = Net.setTimeout s (max 1 c.writeTimeout)
+          let offered =
+                V.map S.trim (V.fromList (S.split "," (M.withDefault "" (Hs.header "Sec-WebSocket-Protocol" (Hs.headHeaders h)))))
+              chosen =
+                V.getOr "" (V.filter (\(p : String) ->
+                  V.any (\(q : String) -> q == p) c.protocols) offered) 0
+              t = Net.setTimeout s (max 1 c.writeTimeout)
           in case Net.writeText s (Hs.response (Std.Tuple.snd ok) chosen) of
             Err why -> let x = Net.close s in Err (Io why)
             Ok v ->
-              let
-                t2 = Net.setTimeout s 0
+              let t2 = Net.setTimeout s 0
               in Ok (socket s Server c chosen (Std.Tuple.fst ok) (Std.Tuple.snd got))
 
 -- Each connection `l` takes, its handshake answered and handed to `handler`
@@ -373,14 +365,13 @@ serveOn l c handler =
   case Net.accept l of
     Err why -> if listenerClosed l then () else let w = sleep 100 in serveOn l c handler
     Ok accepted ->
-      let
-        s = Std.Tuple.fst accepted
-        t =
-          Thread.spawn (\(u : ()) ->
-            Http.onItsOwn (\(v : ()) ->
-              case acceptWith c s of
-                Err e -> ()
-                Ok ws -> handler ws))
+      let s = Std.Tuple.fst accepted
+          t =
+            Thread.spawn (\(u : ()) ->
+              Http.onItsOwn (\(v : ()) ->
+                case acceptWith c s of
+                  Err e -> ()
+                  Ok ws -> handler ws))
       in serveOn l c handler
 
 -- The next connection `l` takes, its handshake answered: the socket, here,
@@ -419,20 +410,18 @@ readHead s have from deadline =
   case blankAt have from of
     Just i -> Ok (bytesSlice have 0 i, bytesSlice have (i + 4) (arrayLen have))
     Nothing ->
-      let
-        wait = deadline - clock ()
+      let wait = deadline - clock ()
       in if arrayLen have >= maxHead
         then Err (Handshake tooLong)
         else if wait <= 0
           then Err (Handshake "the handshake took too long")
-          else let
-            t = Net.setTimeout s wait
-          in case Net.read s (min 4096 (maxHead - arrayLen have)) of
-            Err why -> Err (Handshake ("reading the head: " ++ why))
-            Ok more ->
-              if arrayLen more == 0
-                then Err (Handshake "the connection closed during the handshake")
-                else readHead s (bytesConcat have more) (max 0 (arrayLen have - 3)) deadline
+          else let t = Net.setTimeout s wait
+               in case Net.read s (min 4096 (maxHead - arrayLen have)) of
+                 Err why -> Err (Handshake ("reading the head: " ++ why))
+                 Ok more ->
+                   if arrayLen more == 0
+                     then Err (Handshake "the connection closed during the handshake")
+                     else readHead s (bytesConcat have more) (max 0 (arrayLen have - 3)) deadline
 
 byteIs : Array UInt8 -> Int -> Int -> Bool
 byteIs b i v = toInt (arrayGetOr (toUInt8 0) b i) == v
@@ -461,9 +450,8 @@ randomBytes n = randomFrom n bytesEmpty 0
 
 writeFrame : Socket -> Frame -> Result Error () ! {Net, Random | e}
 writeFrame ws f =
-  let
-    key = if ws.role == Client then randomBytes 4 else bytesEmpty
-    t = Net.setTimeout ws.stream (max 1 ws.config.writeTimeout)
+  let key = if ws.role == Client then randomBytes 4 else bytesEmpty
+      t = Net.setTimeout ws.stream (max 1 ws.config.writeTimeout)
   in case Net.write ws.stream (encode f key) of
     Err why -> Err (Io why)
     Ok v -> Ok ()
@@ -481,10 +469,9 @@ writePieces
   -> Bool
   -> Result Error () ! {Net, Random | e}
 writePieces ws op payload size at first =
-  let
-    n = arrayLen payload
-    to = min n (at + size)
-    f = frame (to >= n) (if first then op else Opcode.Continuation) (bytesSlice payload at to)
+  let n = arrayLen payload
+      to = min n (at + size)
+      f = frame (to >= n) (if first then op else Opcode.Continuation) (bytesSlice payload at to)
   in case writeFrame ws f of
     Err e -> Err e
     Ok v -> if to >= n then Ok () else writePieces ws op payload size to False
@@ -492,9 +479,8 @@ writePieces ws op payload size at first =
 -- A data message as frames: one, or as many as `fragmentSize` cuts it into.
 writeData : Socket -> Opcode -> Array UInt8 -> Result Error () ! {Net, Random | e}
 writeData ws op payload =
-  let
-    n = arrayLen payload
-    size = ws.config.fragmentSize
+  let n = arrayLen payload
+      size = ws.config.fragmentSize
   in if size <= 0 or n <= size
     then writeFrame ws (frame True op payload)
     else writePieces ws op payload size 0 True
@@ -650,9 +636,8 @@ message : Socket -> Frame -> Result Error (Maybe Message, Socket) ! {Net, Random
 message ws f =
   case f.opcode of
     Opcode.Ping ->
-      let
-        answered =
-          if ws.state == Open then writeFrame ws (frame True Opcode.Pong f.payload) else Ok ()
+      let answered =
+            if ws.state == Open then writeFrame ws (frame True Opcode.Pong f.payload) else Ok ()
       in case answered of
         Err e -> Err e
         Ok v -> Ok (Just (Ping f.payload), ws)
@@ -676,13 +661,11 @@ piece ws op f
   | count > ws.config.maxFragments =
     failWith ws 1009 ("a message in more than " ++ showInt ws.config.maxFragments ++ " fragments")
   | not f.fin =
-    let
-      kept = if arrayLen f.payload == 0 then ws.pieces else V.pushBack ws.pieces f.payload
+    let kept = if arrayLen f.payload == 0 then ws.pieces else V.pushBack ws.pieces f.payload
     in Ok (Nothing, { ws | partOp = Just op, pieces = kept, pieceSize = size, fragments = count })
   | otherwise =
-    let
-      whole = if V.isEmpty ws.pieces then f.payload else joinAll (V.pushBack ws.pieces f.payload)
-      after = { ws | partOp = Nothing, pieces = V.empty, pieceSize = 0, fragments = 0 }
+    let whole = if V.isEmpty ws.pieces then f.payload else joinAll (V.pushBack ws.pieces f.payload)
+        after = { ws | partOp = Nothing, pieces = V.empty, pieceSize = 0, fragments = 0 }
     in if op == Opcode.Text
       then (if Utf8.valid whole
         then Ok (Just (Text (bytesToString whole)), after)
@@ -701,15 +684,14 @@ closing ws payload
     failWith ws 1002 ("the close code " ++ showInt code ++ " is not one a peer may send")
   | not (Utf8.valid reason) = failWith ws 1007 "a close reason that is not UTF-8"
   | otherwise =
-    let
-      echoed =
-        if ws.state == Open
-          then writeFrame ws (frame True Opcode.Close (if n >= 2
-            then bytesSlice payload 0 2
-            else bytesEmpty))
-          else Ok ()
-      x = Net.close ws.stream
-      why = bytesToString reason
+    let echoed =
+          if ws.state == Open
+            then writeFrame ws (frame True Opcode.Close (if n >= 2
+              then bytesSlice payload 0 2
+              else bytesEmpty))
+            else Ok ()
+        x = Net.close ws.stream
+        why = bytesToString reason
     in Ok (Just (Close code why), { ws | state = Done code why })
   where
     n = arrayLen payload
@@ -723,15 +705,14 @@ closing ws payload
 -- goes, and the stream let go.
 failWith : Socket -> Int -> String -> Result Error (Maybe Message, Socket) ! {Net, Random | e}
 failWith ws code why =
-  let
-    short = if S.byteLength why > 123 then S.take why 123 else why
-    sent =
-      if ws.state == Open
-        then (case closePayload code short of
-          Ok p -> writeFrame ws (frame True Opcode.Close p)
-          Err e -> Err e)
-        else Ok ()
-    x = Net.close ws.stream
+  let short = if S.byteLength why > 123 then S.take why 123 else why
+      sent =
+        if ws.state == Open
+          then (case closePayload code short of
+            Ok p -> writeFrame ws (frame True Opcode.Close p)
+            Err e -> Err e)
+          else Ok ()
+      x = Net.close ws.stream
   in Err (Protocol code why)
 
 -- What a peer of this socket's may send.
@@ -750,17 +731,15 @@ nextFrame ws deadline
           then nextFrame (Std.Tuple.snd more) deadline
           else Ok (Nothing, Std.Tuple.snd more)
   | otherwise =
-    let
-      joined = gathered ws
+    let joined = gathered ws
     in case decode (rulesOf joined) joined.buffer joined.pos of
       Decoded.More need -> nextFrame { joined | need = need } deadline
       Decoded.Got f used ->
-        let
-          left = joined.size - (used - joined.pos)
-          after =
-            if left == 0
-              then { joined | buffer = bytesEmpty, pos = 0, size = 0, need = 2 }
-              else { joined | pos = used, size = left, need = 2 }
+        let left = joined.size - (used - joined.pos)
+            after =
+              if left == 0
+                then { joined | buffer = bytesEmpty, pos = 0, size = 0, need = 2 }
+                else { joined | pos = used, size = left, need = 2 }
         in Ok (Just f, after)
       Decoded.Bad code why ->
         case failWith joined code why of
@@ -773,29 +752,27 @@ gathered : Socket -> Socket
 gathered ws
   | V.isEmpty ws.parts = ws
   | otherwise =
-    let
-      rest = if ws.pos == 0 then ws.buffer else bytesSlice ws.buffer ws.pos (arrayLen ws.buffer)
-      all = if arrayLen rest == 0 then ws.parts else V.pushFront ws.parts rest
+    let rest = if ws.pos == 0 then ws.buffer else bytesSlice ws.buffer ws.pos (arrayLen ws.buffer)
+        all = if arrayLen rest == 0 then ws.parts else V.pushFront ws.parts rest
     in { ws | buffer = joinAll all, pos = 0, parts = V.empty }
 
 -- One more read into `ws`: `True` with what came, or `False` at `deadline`.
 readMore : Socket -> Int -> Result Error (Bool, Socket) ! {Net, Time | e}
 readMore ws deadline =
-  let
-    wait = if deadline <= 0 then 0 else deadline - clock ()
+  let wait = if deadline <= 0 then 0 else deadline - clock ()
   in if deadline > 0 and wait <= 0
     then Ok (False, ws)
-    else let
-      t = Net.setTimeout ws.stream wait
-    in case Net.read ws.stream (min 1048576 (max 65536 (ws.need - ws.size))) of
-      Err why ->
-        if why == "timed out" then Ok (False, ws) else let x = Net.close ws.stream in Err (Io why)
-      Ok more ->
-        if arrayLen more == 0
-          then let
-            x = Net.close ws.stream
-          in Err (Closed 1006 "the connection ended without a closing handshake")
-          else Ok (True, { ws | parts = V.pushBack ws.parts more, size = ws.size + arrayLen more })
+    else let t = Net.setTimeout ws.stream wait
+         in case Net.read ws.stream (min 1048576 (max 65536 (ws.need - ws.size))) of
+           Err why ->
+             if why == "timed out"
+               then Ok (False, ws)
+               else let x = Net.close ws.stream in Err (Io why)
+           Ok more ->
+             if arrayLen more == 0
+               then let x = Net.close ws.stream
+                    in Err (Closed 1006 "the connection ended without a closing handshake")
+               else Ok (True, { ws | parts = V.pushBack ws.parts more, size = ws.size + arrayLen more })
 
 -- Byte arrays joined, in order, by halves: each byte is copied once per
 -- level, not once per array after it.
