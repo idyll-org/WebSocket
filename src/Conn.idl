@@ -368,7 +368,7 @@ acceptWith c s =
 -- file handles, say -- is tried again after a tenth of a second.
 @pub
 @terminating
-serveOn : Listener -> Config -> (handler : Socket -> () ! Eff) -> () ! Eff
+serveOn : Listener -> Config -> (Socket -> () ! Eff) -> () ! Eff
 serveOn l c handler =
   case Net.accept l of
     Err why -> if listenerClosed l then () else let w = sleep 100 in serveOn l c handler

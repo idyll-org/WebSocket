@@ -24,7 +24,7 @@ assertBytes actual expected what = Std.Test.assertEq (bytesToHex actual) (bytesT
 here : String -> String ! Process
 here rel = Std.Process.envOr "." "PWD" ++ "/" ++ rel
 
-serveWith : Config -> (script : Socket -> a ! Runtime) -> (s : Stream) -> Result String a ! Runtime
+serveWith : Config -> (Socket -> a ! Runtime) -> Stream -> Result String a ! Runtime
 serveWith c script s =
   case acceptWith c s of
     Err e -> Err (errorMessage e)
@@ -42,14 +42,10 @@ flatten r =
 -- `script` serving the first connection to a new listener, by `c`, and
 -- `client` given the listener's URL: what each answered.
 @pub(pkg)
-session
-   : Config
-  -> (script : Socket -> a ! Runtime)
-  -> (client : String -> b ! Eff)
-  -> Result String (b, a) ! Eff
+session : Config -> (Socket -> a ! Runtime) -> (String -> b ! Eff) -> Result String (b, a) ! Eff
 session c script client = flatten (rawSession (serveWith c script) client)
 
-serveOne : Listener -> (script : Stream -> a ! Runtime) -> Result String a ! Runtime
+serveOne : Listener -> (Stream -> a ! Runtime) -> Result String a ! Runtime
 serveOne l script =
   case Net.accept l of
     Err why -> Err ("accept: " ++ why)
@@ -61,10 +57,7 @@ serveOne l script =
 
 -- The same with the stream as it was accepted, before any handshake.
 @pub(pkg)
-rawSession
-   : (script : Stream -> a ! Runtime)
-  -> (client : String -> b ! Eff)
-  -> Result String (b, a) ! Eff
+rawSession : (Stream -> a ! Runtime) -> (String -> b ! Eff) -> Result String (b, a) ! Eff
 rawSession script client =
   case Net.listen "127.0.0.1" 0 of
     Err why -> Err ("listen: " ++ why)
