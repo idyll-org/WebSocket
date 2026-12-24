@@ -291,12 +291,10 @@ lineProblem found l =
     Nothing ->
       case S.indexOf ":" l of
         Nothing -> Just "a header line with no colon"
-        Just i ->
-          if not (isToken (S.take l i))
-            then Just "a header name that is not a token"
-            else if not (isHeaderValue (S.drop l (i + 1)))
-              then Just "a control character in a header"
-              else Nothing
+        Just i
+          | not (isToken (S.take l i)) -> Just "a header name that is not a token"
+          | not (isHeaderValue (S.drop l (i + 1))) -> Just "a control character in a header"
+          | otherwise -> Nothing
 
 -- Why a request's head is not one a server should read, if it is not:
 -- a bare CR or LF, a NUL, a line folded onto the one before (obs-fold,
