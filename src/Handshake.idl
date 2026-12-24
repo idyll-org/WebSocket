@@ -294,19 +294,15 @@ lineProblem found l =
 -- not a token (`Host :`, `X Y:`), or a value with a control character in it.
 @pub
 strictHead : String -> Maybe String
-strictHead text =
-  let
+strictHead text
+  | V.any hasCr all = Just "a bare CR"
+  | V.any hasLf all = Just "a bare LF"
+  | S.contains "\0" text = Just "a NUL"
+  | V.any folded lines = Just "a folded header line"
+  | otherwise = V.foldl lineProblem Nothing lines
+  where
     all = V.fromList (S.split "\r\n" text)
     lines = V.drop all 1
-  in if V.any hasCr all
-    then Just "a bare CR"
-    else if V.any hasLf all
-      then Just "a bare LF"
-      else if S.contains "\0" text
-        then Just "a NUL"
-        else if V.any folded lines
-          then Just "a folded header line"
-          else V.foldl lineProblem Nothing lines
 
 headerOf : String -> Vector (String, String)
 headerOf l =
@@ -350,27 +346,25 @@ elemString x v = V.any (\(y : String) -> y == x) v
 -- `protocols`: `Ok` of the subprotocol it chose ("" for none), or why not.
 @pub
 checkResponse : Head -> String -> Vector String -> Result String String
-checkResponse h key protocols =
-  let
+checkResponse h key protocols
+  | not (S.startsWith "HTTP/1.1" h.start) = Err ("not an HTTP/1.1 response: `" ++ h.start ++ "`")
+  | status != "101" = Err ("the server answered `" ++ h.start ++ "`, not 101 Switching Protocols")
+  | S.toLower (getHeader h "Upgrade") != "websocket" = Err "the server did not upgrade to websocket"
+  | not (hasToken "upgrade" (getHeader h "Connection")) =
+    Err "the server's Connection header does not say Upgrade"
+  | getHeader h "Sec-WebSocket-Accept" != acceptFor key =
+    Err "the server's Sec-WebSocket-Accept does not match the key"
+  | getHeader h "Sec-WebSocket-Extensions" != "" =
+    Err ("the server chose an extension (" ++ getHeader h "Sec-WebSocket-Extensions" ++ "), and none was offered")
+  | otherwise =
+    let
+      chosen = getHeader h "Sec-WebSocket-Protocol"
+    in if chosen != "" and not (elemString chosen protocols)
+      then Err ("the server chose the subprotocol `" ++ chosen ++ "`, which was not offered")
+      else Ok chosen
+  where
     words = V.fromList (S.split " " h.start)
     status = V.getOr "" words 1
-  in if not (S.startsWith "HTTP/1.1" h.start)
-    then Err ("not an HTTP/1.1 response: `" ++ h.start ++ "`")
-    else if status != "101"
-      then Err ("the server answered `" ++ h.start ++ "`, not 101 Switching Protocols")
-      else if S.toLower (getHeader h "Upgrade") != "websocket"
-        then Err "the server did not upgrade to websocket"
-        else if not (hasToken "upgrade" (getHeader h "Connection"))
-          then Err "the server's Connection header does not say Upgrade"
-          else if getHeader h "Sec-WebSocket-Accept" != acceptFor key
-            then Err "the server's Sec-WebSocket-Accept does not match the key"
-            else if getHeader h "Sec-WebSocket-Extensions" != ""
-              then Err ("the server chose an extension (" ++ getHeader h "Sec-WebSocket-Extensions" ++ "), and none was offered")
-              else let
-                chosen = getHeader h "Sec-WebSocket-Protocol"
-              in if chosen != "" and not (elemString chosen protocols)
-                then Err ("the server chose the subprotocol `" ++ chosen ++ "`, which was not offered")
-                else Ok chosen
 
 -- --- the server's side ------------------------------------------------------
 
@@ -410,29 +404,20 @@ countHeader h n =
 -- of it and its key, or the status and why not.
 @pub
 checkRequest : Head -> Result (Int, String) (Request, String)
-checkRequest h =
-  let
+checkRequest h
+  | V.getOr "" words 0 != "GET" = Err (405, "a WebSocket handshake is a GET")
+  | V.len words != 3 = Err (400, "not a request line")
+  | countHeader h "Host" != 1 = Err (400, "a handshake has one Host header")
+  | countHeader h "Sec-WebSocket-Key" != 1 = Err (400, "a handshake has one Sec-WebSocket-Key")
+  | V.getOr "" words 2 != "HTTP/1.1" = Err (400, "a WebSocket handshake is HTTP/1.1")
+  | not (hasToken "websocket" (getHeader h "Upgrade")) = Err (400, "no `Upgrade: websocket`")
+  | not (hasToken "upgrade" (getHeader h "Connection")) = Err (400, "no `Connection: Upgrade`")
+  | getHeader h "Sec-WebSocket-Version" != "13" = Err (426, "only version 13 is spoken")
+  | not (keyIsNonce key) = Err (400, "the Sec-WebSocket-Key is not sixteen bytes in base64")
+  | otherwise = Ok (Request { asked = V.getOr "/" words 1, sent = h.headers }, key)
+  where
     words = V.fromList (S.split " " h.start)
     key = getHeader h "Sec-WebSocket-Key"
-  in if V.getOr "" words 0 != "GET"
-    then Err (405, "a WebSocket handshake is a GET")
-    else if V.len words != 3
-      then Err (400, "not a request line")
-      else if countHeader h "Host" != 1
-        then Err (400, "a handshake has one Host header")
-        else if countHeader h "Sec-WebSocket-Key" != 1
-          then Err (400, "a handshake has one Sec-WebSocket-Key")
-          else if V.getOr "" words 2 != "HTTP/1.1"
-            then Err (400, "a WebSocket handshake is HTTP/1.1")
-            else if not (hasToken "websocket" (getHeader h "Upgrade"))
-              then Err (400, "no `Upgrade: websocket`")
-              else if not (hasToken "upgrade" (getHeader h "Connection"))
-                then Err (400, "no `Connection: Upgrade`")
-                else if getHeader h "Sec-WebSocket-Version" != "13"
-                  then Err (426, "only version 13 is spoken")
-                  else if not (keyIsNonce key)
-                    then Err (400, "the Sec-WebSocket-Key is not sixteen bytes in base64")
-                    else Ok (Request { asked = V.getOr "/" words 1, sent = h.headers }, key)
 
 keyIsNonce : String -> Bool
 keyIsNonce key =

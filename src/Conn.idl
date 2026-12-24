@@ -546,14 +546,14 @@ sendableCode code =
 
 -- A close frame's payload: the code, big-endian, then the reason.
 closePayload : Int -> String -> Result Error (Array UInt8)
-closePayload code why =
-  let
+closePayload code why
+  | not (sendableCode code) =
+    Err (Invalid (showInt code ++ " is not a close code an endpoint may send"))
+  | arrayLen reason > maxControl - 2 = Err (Invalid "a close reason has at most 123 bytes")
+  | otherwise =
+    Ok (bytesConcat (bytesPush (bytesPush bytesEmpty (shr code 8)) (bitAnd code 255)) reason)
+  where
     reason = stringToBytes why
-  in if not (sendableCode code)
-    then Err (Invalid (showInt code ++ " is not a close code an endpoint may send"))
-    else if arrayLen reason > maxControl - 2
-      then Err (Invalid "a close reason has at most 123 bytes")
-      else Ok (bytesConcat (bytesPush (bytesPush bytesEmpty (shr code 8)) (bitAnd code 255)) reason)
 
 -- Close the connection, with `code` and `reason`: the closing frame is sent,
 -- the peer's awaited for `closeTimeout`, and the stream let go. What the
@@ -670,55 +670,54 @@ message ws f =
 -- One more piece of a data message of opcode `op`; the message, where `f`
 -- ends it.
 piece : Socket -> Opcode -> Frame -> Result Error (Maybe Message, Socket) ! {Net, Random | e}
-piece ws op f =
-  let
+piece ws op f
+  | size > ws.config.maxMessage =
+    failWith ws 1009 ("a message of more than the " ++ showInt ws.config.maxMessage ++ " bytes allowed")
+  | count > ws.config.maxFragments =
+    failWith ws 1009 ("a message in more than " ++ showInt ws.config.maxFragments ++ " fragments")
+  | not f.fin =
+    let
+      kept = if arrayLen f.payload == 0 then ws.pieces else V.pushBack ws.pieces f.payload
+    in Ok (Nothing, { ws | partOp = Just op, pieces = kept, pieceSize = size, fragments = count })
+  | otherwise =
+    let
+      whole = if V.isEmpty ws.pieces then f.payload else joinAll (V.pushBack ws.pieces f.payload)
+      after = { ws | partOp = Nothing, pieces = V.empty, pieceSize = 0, fragments = 0 }
+    in if op == Opcode.Text
+      then (if Utf8.valid whole
+        then Ok (Just (Text (bytesToString whole)), after)
+        else failWith after 1007 "a text message that is not UTF-8")
+      else Ok (Just (Binary whole), after)
+  where
     size = ws.pieceSize + arrayLen f.payload
     count = ws.fragments + 1
-  in if size > ws.config.maxMessage
-    then failWith ws 1009 ("a message of more than the " ++ showInt ws.config.maxMessage ++ " bytes allowed")
-    else if count > ws.config.maxFragments
-      then failWith ws 1009 ("a message in more than " ++ showInt ws.config.maxFragments ++ " fragments")
-      else if not f.fin
-        then let
-          kept = if arrayLen f.payload == 0 then ws.pieces else V.pushBack ws.pieces f.payload
-        in Ok (Nothing, { ws | partOp = Just op, pieces = kept, pieceSize = size, fragments = count })
-        else let
-          whole =
-            if V.isEmpty ws.pieces then f.payload else joinAll (V.pushBack ws.pieces f.payload)
-          after = { ws | partOp = Nothing, pieces = V.empty, pieceSize = 0, fragments = 0 }
-        in if op == Opcode.Text
-          then (if Utf8.valid whole
-            then Ok (Just (Text (bytesToString whole)), after)
-            else failWith after 1007 "a text message that is not UTF-8")
-          else Ok (Just (Binary whole), after)
 
 -- The peer's close frame, of `payload`: answered, if it was not the answer
 -- to one sent, and the stream let go.
 closing : Socket -> Array UInt8 -> Result Error (Maybe Message, Socket) ! {Net, Random | e}
-closing ws payload =
-  let
+closing ws payload
+  | n == 1 = failWith ws 1002 "a close frame of one byte"
+  | n >= 2 and not (sendableCode code) =
+    failWith ws 1002 ("the close code " ++ showInt code ++ " is not one a peer may send")
+  | not (Utf8.valid reason) = failWith ws 1007 "a close reason that is not UTF-8"
+  | otherwise =
+    let
+      echoed =
+        if ws.state == Open
+          then writeFrame ws (frame True Opcode.Close (if n >= 2
+            then bytesSlice payload 0 2
+            else bytesEmpty))
+          else Ok ()
+      x = Net.close ws.stream
+      why = bytesToString reason
+    in Ok (Just (Close code why), { ws | state = Done code why })
+  where
     n = arrayLen payload
     code =
       if n >= 2
         then toInt (arrayGetOr (toUInt8 0) payload 0) * 256 + toInt (arrayGetOr (toUInt8 0) payload 1)
         else 1005
     reason = if n > 2 then bytesSlice payload 2 n else bytesEmpty
-  in if n == 1
-    then failWith ws 1002 "a close frame of one byte"
-    else if n >= 2 and not (sendableCode code)
-      then failWith ws 1002 ("the close code " ++ showInt code ++ " is not one a peer may send")
-      else if not (Utf8.valid reason)
-        then failWith ws 1007 "a close reason that is not UTF-8"
-        else let
-          echoed =
-            if ws.state == Open
-              then writeFrame ws (frame True Opcode.Close (if n >= 2
-                then bytesSlice payload 0 2
-                else bytesEmpty))
-              else Ok ()
-          x = Net.close ws.stream
-          why = bytesToString reason
-        in Ok (Just (Close code why), { ws | state = Done code why })
 
 -- Fail the connection: a close frame of `code` and `why`, sent as far as it
 -- goes, and the stream let go.
@@ -802,11 +801,9 @@ readMore ws deadline =
 -- level, not once per array after it.
 @terminating
 joinAll : Vector (Array UInt8) -> Array UInt8
-joinAll xs =
-  let
+joinAll xs
+  | n == 0 = bytesEmpty
+  | n == 1 = V.getOr bytesEmpty xs 0
+  | otherwise = bytesConcat (joinAll (V.take xs (n / 2))) (joinAll (V.drop xs (n / 2)))
+  where
     n = V.len xs
-  in if n == 0
-    then bytesEmpty
-    else if n == 1
-      then V.getOr bytesEmpty xs 0
-      else bytesConcat (joinAll (V.take xs (n / 2))) (joinAll (V.drop xs (n / 2)))
