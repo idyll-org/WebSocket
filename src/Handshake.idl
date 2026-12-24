@@ -159,7 +159,7 @@ valueChar : Char -> Bool
 valueChar c = (charCode c >= 32 and charCode c != 127) or c == '\t'
 
 badHeader : (String, String) -> Bool
-badHeader h = not (isToken (fst h)) or not (isHeaderValue (snd h))
+badHeader h = (h |> fst |> isToken |> not) or (h |> snd |> isHeaderValue |> not)
 
 notToken : String -> Bool
 notToken p = not (isToken p)
@@ -251,7 +251,7 @@ headLine : (String, String) -> String
 headLine h = fst h ++ ": " ++ snd h ++ "\r\n"
 
 headLines : Vector (String, String) -> String
-headLines hs = S.concatAll (V.toList (V.map headLine hs))
+headLines hs = hs |> V.map headLine |> V.toList |> S.concatAll
 
 -- A head: its start line and its headers.
 @pub
