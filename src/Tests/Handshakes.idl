@@ -64,7 +64,7 @@ theRequest u =
     "the headers"
 
 answer : Vector String -> Head
-answer lines = parseHead (S.join "\r\n" (V.toList lines))
+answer lines = lines |> V.toList |> S.join "\r\n" |> parseHead
 
 good : Vector String
 good =

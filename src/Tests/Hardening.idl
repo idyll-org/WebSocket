@@ -85,7 +85,7 @@ aHandshakeHasOneDeadline u =
   in case rawSession dripper client of
     Err why -> failWith why
     Ok got ->
-      let a = assertTrue (isHandshakeError (Std.Tuple.fst (Std.Tuple.fst got))) "it failed"
+      let a = assertTrue (got |> Std.Tuple.fst |> Std.Tuple.fst |> isHandshakeError) "it failed"
       in assertTrue (Std.Tuple.snd (Std.Tuple.fst got) < 2500000000) "within about the second it was given"
 
 closeAsMessage : String -> Result Error () ! {Net, Random, Time | e}
@@ -208,7 +208,7 @@ aSilentTlsServerTimesOut u =
   in case rawSession silent client of
     Err why -> failWith why
     Ok got ->
-      let a = assertTrue (isIoOrHandshake (Std.Tuple.fst (Std.Tuple.fst got))) "it failed"
+      let a = assertTrue (got |> Std.Tuple.fst |> Std.Tuple.fst |> isIoOrHandshake) "it failed"
       in assertTrue (Std.Tuple.snd (Std.Tuple.fst got) < 2500000000) "within about the time it was given"
 
 @test

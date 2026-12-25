@@ -302,7 +302,7 @@ clientHandshake s c u deadline =
       case readHead s bytesEmpty 0 deadline of
         Err e -> Err e
         Ok got ->
-          let h = Hs.parseHead (bytesToString (Std.Tuple.fst got))
+          let h = got |> Std.Tuple.fst |> bytesToString |> Hs.parseHead
           in case Hs.checkResponse h key c.protocols of
             Err why -> Err (Handshake why)
             Ok chosen ->
@@ -343,7 +343,13 @@ acceptWith c s =
           in Err (Handshake (Std.Tuple.snd refused))
         Ok ok ->
           let offered =
-                V.map S.trim (V.fromList (S.split "," (M.withDefault "" (Hs.header "Sec-WebSocket-Protocol" (Hs.headHeaders h)))))
+                h
+                  |> Hs.headHeaders
+                  |> Hs.header "Sec-WebSocket-Protocol"
+                  |> M.withDefault ""
+                  |> S.split ","
+                  |> V.fromList
+                  |> V.map S.trim
               chosen =
                 V.getOr "" (V.filter (\(p : String) ->
                   V.any (\(q : String) -> q == p) c.protocols) offered) 0

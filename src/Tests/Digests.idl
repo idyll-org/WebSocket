@@ -8,7 +8,7 @@ use WebSocket.Handshake (acceptFor)
 use WebSocket.Tests.Support (repeated)
 
 hex : String -> String
-hex s = bytesToHex (sha1 (stringToBytes s))
+hex s = s |> stringToBytes |> sha1 |> bytesToHex
 
 @test
 theEmptyMessage : () -> () ! Test
