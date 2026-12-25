@@ -41,9 +41,8 @@ aMillionAs u =
 @test
 paddingAtTheEdge : () -> () ! Test
 paddingAtTheEdge u =
-  let
-    a = assertEq (hex (repeated "a" 55)) "c1c8bbdc22796e28c0e15163d20899b65621d65a" "55"
-    b = assertEq (hex (repeated "a" 56)) "c2db330f6083854c99d4b5bfb6e8f29f201be699" "56"
+  let a = assertEq (hex (repeated "a" 55)) "c1c8bbdc22796e28c0e15163d20899b65621d65a" "55"
+      b = assertEq (hex (repeated "a" 56)) "c2db330f6083854c99d4b5bfb6e8f29f201be699" "56"
   in assertEq (hex (repeated "a" 64)) "0098ba824b5c16427bd7a1122a5a442a25ec644d" "64"
 
 -- RFC 6455 section 1.3's example.

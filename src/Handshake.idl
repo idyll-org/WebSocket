@@ -92,13 +92,12 @@ parseUrl text =
   case S.indexOf "://" text of
     Nothing -> Err ("`" ++ text ++ "` has no scheme: write `ws://` or `wss://`")
     Just i ->
-      let
-        scheme = S.toLower (S.take text i)
-        rest = S.drop text (i + 3)
-        cut = firstOf (V.fromList #["/", "?"]) rest
-        authority = S.take rest cut
-        path = S.drop rest cut
-        target = if S.startsWith "?" path then "/" ++ path else if path == "" then "/" else path
+      let scheme = S.toLower (S.take text i)
+          rest = S.drop text (i + 3)
+          cut = firstOf (V.fromList #["/", "?"]) rest
+          authority = S.take rest cut
+          path = S.drop rest cut
+          target = if S.startsWith "?" path then "/" ++ path else if path == "" then "/" else path
       in if scheme != "ws" and scheme != "wss"
         then Err ("`" ++ scheme ++ "` is not ws or wss")
         else if not (allVisible text)
@@ -107,27 +106,26 @@ parseUrl text =
             then Err ("a WebSocket URL has no fragment: `" ++ text ++ "`")
             else if authority == ""
               then Err ("`" ++ text ++ "` has no host")
-              else let
-                secure = scheme == "wss"
-                defaultPort = if secure then 443 else 80
-              in case lastColon authority of
-                Just j ->
-                  case S.toInt (S.drop authority (j + 1)) of
-                    Just p ->
-                      Ok (Url {
-                        secure = secure,
-                        host = unbracket (S.take authority j),
-                        port = p,
-                        target = target
-                      })
-                    Nothing -> Err ("`" ++ authority ++ "` has a port that is not a number")
-                Nothing ->
-                  Ok (Url {
-                    secure = secure,
-                    host = unbracket authority,
-                    port = defaultPort,
-                    target = target
-                  })
+              else let secure = scheme == "wss"
+                       defaultPort = if secure then 443 else 80
+                   in case lastColon authority of
+                     Just j ->
+                       case S.toInt (S.drop authority (j + 1)) of
+                         Just p ->
+                           Ok (Url {
+                             secure = secure,
+                             host = unbracket (S.take authority j),
+                             port = p,
+                             target = target
+                           })
+                         Nothing -> Err ("`" ++ authority ++ "` has a port that is not a number")
+                     Nothing ->
+                       Ok (Url {
+                         secure = secure,
+                         host = unbracket authority,
+                         port = defaultPort,
+                         target = target
+                       })
 
 -- Whether `c` is printable ASCII, not a space: what a URL is made of.
 visible : Char -> Bool
@@ -193,8 +191,7 @@ firstOf seps s =
 -- address's brackets.
 lastColon : String -> Maybe Int
 lastColon a =
-  let
-    close = M.withDefault (0 - 1) (lastIndex "]" a)
+  let close = M.withDefault (0 - 1) (lastIndex "]" a)
   in case lastIndex ":" a of
     Just j -> if j > close then Just j else Nothing
     Nothing -> Nothing
@@ -218,8 +215,7 @@ unbracket h
 @pub
 hostHeader : Url -> String
 hostHeader u =
-  let
-    h = if S.contains ":" u.host then "[" ++ u.host ++ "]" else u.host
+  let h = if S.contains ":" u.host then "[" ++ u.host ++ "]" else u.host
   in if (u.secure and u.port == 443) or (not u.secure and u.port == 80)
     then h
     else h ++ ":" ++ showInt u.port
@@ -231,20 +227,19 @@ hostHeader u =
 @pub
 request : Url -> String -> Vector String -> Vector (String, String) -> String
 request u key protocols extra =
-  let
-    offered =
-      if V.isEmpty protocols
-        then V.empty
-        else V.fromList #[("Sec-WebSocket-Protocol", S.join ", " (V.toList protocols))]
-    base =
-      V.fromList #[
-        ("Host", hostHeader u),
-        ("Upgrade", "websocket"),
-        ("Connection", "Upgrade"),
-        ("Sec-WebSocket-Key", key),
-        ("Sec-WebSocket-Version", "13")
-      ]
-    all = V.append (V.append base offered) extra
+  let offered =
+        if V.isEmpty protocols
+          then V.empty
+          else V.fromList #[("Sec-WebSocket-Protocol", S.join ", " (V.toList protocols))]
+      base =
+        V.fromList #[
+          ("Host", hostHeader u),
+          ("Upgrade", "websocket"),
+          ("Connection", "Upgrade"),
+          ("Sec-WebSocket-Key", key),
+          ("Sec-WebSocket-Version", "13")
+        ]
+      all = V.append (V.append base offered) extra
   in "GET " ++ u.target ++ " HTTP/1.1\r\n" ++ headLines all ++ "\r\n"
 
 headLine : (String, String) -> String
@@ -316,24 +311,21 @@ headerOf l =
 @pub
 parseHead : String -> Head
 parseHead text =
-  let
-    lines = V.fromList (S.split "\r\n" text)
+  let lines = V.fromList (S.split "\r\n" text)
   in Head { start = V.getOr "" lines 0, headers = V.concatMap headerOf (V.drop lines 1) }
 
 -- The first header of that name, whatever its case.
 @pub
 header : String -> Vector (String, String) -> Maybe String
 header name headers =
-  let
-    want = S.toLower name
+  let want = S.toLower name
   in M.map snd (V.find (\(h : (String, String)) -> S.toLower (fst h) == want) headers)
 
 -- Whether a comma-separated header holds `token`, whatever its case.
 @pub
 hasToken : String -> String -> Bool
 hasToken token value =
-  let
-    want = S.toLower token
+  let want = S.toLower token
   in Std.Collections.List.any (\(t : String) -> S.toLower (S.trim t) == want) (S.split "," value)
 
 getHeader : Head -> String -> String
@@ -357,8 +349,7 @@ checkResponse h key protocols
   | getHeader h "Sec-WebSocket-Extensions" != "" =
     Err ("the server chose an extension (" ++ getHeader h "Sec-WebSocket-Extensions" ++ "), and none was offered")
   | otherwise =
-    let
-      chosen = getHeader h "Sec-WebSocket-Protocol"
+    let chosen = getHeader h "Sec-WebSocket-Protocol"
     in if chosen != "" and not (elemString chosen protocols)
       then Err ("the server chose the subprotocol `" ++ chosen ++ "`, which was not offered")
       else Ok chosen
@@ -396,8 +387,7 @@ requestHeaders r = r.sent
 
 countHeader : Head -> String -> Int
 countHeader h n =
-  let
-    want = S.toLower n
+  let want = S.toLower n
   in V.len (V.filter (\(x : (String, String)) -> S.toLower (fst x) == want) h.headers)
 
 -- Whether the request `h` is a WebSocket handshake a server can take: `Ok`
@@ -429,8 +419,7 @@ keyIsNonce key =
 @pub
 response : String -> String -> String
 response key protocol =
-  let
-    chosen = if protocol == "" then "" else "Sec-WebSocket-Protocol: " ++ protocol ++ "\r\n"
+  let chosen = if protocol == "" then "" else "Sec-WebSocket-Protocol: " ++ protocol ++ "\r\n"
   in "HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: " ++ acceptFor key ++ "\r\n" ++ chosen ++ "\r\n"
 
 -- A refusal: `status`, and why, as text. A 405 says the method allowed,
@@ -438,16 +427,15 @@ response key protocol =
 @pub
 refusal : Int -> String -> String
 refusal status why =
-  let
-    phrase =
-      if status == 405
-        then "Method Not Allowed"
-        else if status == 426
-          then "Upgrade Required"
-          else if status == 431 then "Request Header Fields Too Large" else "Bad Request"
-    extra =
-      if status == 426
-        then "Sec-WebSocket-Version: 13\r\nUpgrade: websocket\r\n"
-        else if status == 405 then "Allow: GET\r\n" else ""
-    body = why ++ "\n"
+  let phrase =
+        if status == 405
+          then "Method Not Allowed"
+          else if status == 426
+            then "Upgrade Required"
+            else if status == 431 then "Request Header Fields Too Large" else "Bad Request"
+      extra =
+        if status == 426
+          then "Sec-WebSocket-Version: 13\r\nUpgrade: websocket\r\n"
+          else if status == 405 then "Allow: GET\r\n" else ""
+      body = why ++ "\n"
   in "HTTP/1.1 " ++ showInt status ++ " " ++ phrase ++ "\r\n" ++ extra ++ "Content-Type: text/plain\r\nContent-Length: " ++ showInt (S.byteLength body) ++ "\r\nConnection: close\r\n\r\n" ++ body

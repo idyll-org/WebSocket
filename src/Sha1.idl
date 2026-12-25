@@ -24,12 +24,11 @@ word w i = arrayGetOr (toUInt32 0) w i
 -- big-endian 64-bit number, to a multiple of 64 bytes.
 padded : Array UInt8 -> Array UInt8
 padded msg =
-  let
-    n = arrayLen msg
-    total = (n + 8) / 64 * 64 + 64
-    bits = n * 8
-    buf = St.forRange 0 n (\i b -> St.set b i (byteAt msg i)) (St.newArray total (toUInt8 0))
-    buf2 = St.set buf n (toUInt8 128)
+  let n = arrayLen msg
+      total = (n + 8) / 64 * 64 + 64
+      bits = n * 8
+      buf = St.forRange 0 n (\i b -> St.set b i (byteAt msg i)) (St.newArray total (toUInt8 0))
+      buf2 = St.set buf n (toUInt8 128)
   in St.freeze (St.forRange 0 8 (\k b ->
     St.set b (total - 1 - k) (toUInt8 (shr bits (8 * k)))) buf2)
 
@@ -39,9 +38,8 @@ load : Array UInt8 -> Int -> Int -> Array UInt32 -> Array UInt32
 load bytes at i w
   | i >= 16 = w
   | otherwise =
-    let
-      byte = \(j : Int) -> toUInt32 (byteAt bytes (at + 4 * i + j))
-      high = bitOr (shl (byte 0) 24) (shl (byte 1) 16)
+    let byte = \(j : Int) -> toUInt32 (byteAt bytes (at + 4 * i + j))
+        high = bitOr (shl (byte 0) 24) (shl (byte 1) 16)
     in load bytes at (i + 1) (arrayPush w (bitOr high (bitOr (shl (byte 2) 8) (byte 3))))
 
 -- The rest of the schedule, from word `i` to word 79.
@@ -50,9 +48,8 @@ schedule : Int -> Array UInt32 -> Array UInt32
 schedule i w
   | i >= 80 = w
   | otherwise =
-    let
-      x =
-        bitXor (bitXor (word w (i - 3)) (word w (i - 8))) (bitXor (word w (i - 14)) (word w (i - 16)))
+    let x =
+          bitXor (bitXor (word w (i - 3)) (word w (i - 8))) (bitXor (word w (i - 14)) (word w (i - 16)))
     in schedule (i + 1) (arrayPush w (rotl x 1))
 
 -- The 80 rounds, from round `i`.
@@ -61,32 +58,30 @@ rounds : Array UInt32 -> Int -> UInt32 -> UInt32 -> UInt32 -> UInt32 -> UInt32 -
 rounds w i a b c d e
   | i >= 80 = #[a, b, c, d, e]
   | otherwise =
-    let
-      f =
-        if i < 20
-          then bitOr (bitAnd b c) (bitAnd (bitNot b) d)
-          else if i < 40
-            then bitXor (bitXor b c) d
-            else if i < 60
-              then bitOr (bitOr (bitAnd b c) (bitAnd b d)) (bitAnd c d)
-              else bitXor (bitXor b c) d
-      -- 0x5A827999, 0x6ED9EBA1, 0x8F1BBCDC, 0xCA62C1D6
-      k =
-        if i < 20
-          then toUInt32 1518500249
-          else if i < 40
-            then toUInt32 1859775393
-            else if i < 60 then toUInt32 2400959708 else toUInt32 3395469782
-      t = rotl a 5 + f + e + k + word w i
+    let f =
+          if i < 20
+            then bitOr (bitAnd b c) (bitAnd (bitNot b) d)
+            else if i < 40
+              then bitXor (bitXor b c) d
+              else if i < 60
+                then bitOr (bitOr (bitAnd b c) (bitAnd b d)) (bitAnd c d)
+                else bitXor (bitXor b c) d
+        -- 0x5A827999, 0x6ED9EBA1, 0x8F1BBCDC, 0xCA62C1D6
+        k =
+          if i < 20
+            then toUInt32 1518500249
+            else if i < 40
+              then toUInt32 1859775393
+              else if i < 60 then toUInt32 2400959708 else toUInt32 3395469782
+        t = rotl a 5 + f + e + k + word w i
     in rounds w (i + 1) t a (rotl b 30) c d
 
 -- `state` after the 64-byte block of `bytes` at `at`.
 compress : Array UInt32 -> Array UInt8 -> Int -> Array UInt32
 compress state bytes at =
-  let
-    w = schedule 16 (load bytes at 0 #[; ])
-    s = \(k : Int) -> word state k
-    out = arrayFromList (rounds w 0 (s 0) (s 1) (s 2) (s 3) (s 4))
+  let w = schedule 16 (load bytes at 0 #[; ])
+      s = \(k : Int) -> word state k
+      out = arrayFromList (rounds w 0 (s 0) (s 1) (s 2) (s 3) (s 4))
   in St.freeze (St.forRange 0 5 (\k r ->
     St.set r k (s k + word out k)) (St.newArray 5 (toUInt32 0)))
 
@@ -111,7 +106,6 @@ blocks p state at
 @pub
 sha1 : Array UInt8 -> Array UInt8
 sha1 msg =
-  let
-    state = blocks (padded msg) initial 0
+  let state = blocks (padded msg) initial 0
   in St.freeze (St.forRange 0 20 (\i out ->
     St.set out i (toUInt8 (shr (word state (i / 4)) (24 - 8 * (i % 4))))) (St.newArray 20 (toUInt8 0)))

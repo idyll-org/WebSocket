@@ -10,16 +10,15 @@ use WebSocket.Handshake (Url, Head, Request, parseUrl, request, parseHead, check
 @test
 urls : () -> () ! Test
 urls u =
-  let
-    a = assertEq (parseUrl "ws://example.com/chat") (Ok (url False "example.com" 80 "/chat")) "ws"
-    b =
-      assertEq (parseUrl "wss://gateway.discord.gg/?v=10&encoding=json") (Ok (url True "gateway.discord.gg" 443 "/?v=10&encoding=json")) "wss, a query"
-    c =
-      assertEq (parseUrl "ws://127.0.0.1:9001") (Ok (url False "127.0.0.1" 9001 "/")) "a port, no path"
-    d = assertEq (parseUrl "wss://host?x=1") (Ok (url True "host" 443 "/?x=1")) "a query, no path"
-    e = assertEq (parseUrl "ws://[::1]:8080/") (Ok (url False "::1" 8080 "/")) "IPv6"
-    f = assertTrue (isErr (parseUrl "http://example.com/")) "not ws"
-    g = assertTrue (isErr (parseUrl "ws://example.com/#frag")) "a fragment"
+  let a = assertEq (parseUrl "ws://example.com/chat") (Ok (url False "example.com" 80 "/chat")) "ws"
+      b =
+        assertEq (parseUrl "wss://gateway.discord.gg/?v=10&encoding=json") (Ok (url True "gateway.discord.gg" 443 "/?v=10&encoding=json")) "wss, a query"
+      c =
+        assertEq (parseUrl "ws://127.0.0.1:9001") (Ok (url False "127.0.0.1" 9001 "/")) "a port, no path"
+      d = assertEq (parseUrl "wss://host?x=1") (Ok (url True "host" 443 "/?x=1")) "a query, no path"
+      e = assertEq (parseUrl "ws://[::1]:8080/") (Ok (url False "::1" 8080 "/")) "IPv6"
+      f = assertTrue (isErr (parseUrl "http://example.com/")) "not ws"
+      g = assertTrue (isErr (parseUrl "ws://example.com/#frag")) "a fragment"
   in assertTrue (isErr (parseUrl "ws:///x")) "no host"
 
 isErr : Result String a -> Bool
@@ -31,9 +30,8 @@ isErr r =
 @test
 theHostHeader : () -> () ! Test
 theHostHeader u =
-  let
-    a = assertEq (hostHeader (url False "h" 80 "/")) "h" "the default port"
-    b = assertEq (hostHeader (url True "h" 80 "/")) "h:80" "80, over TLS"
+  let a = assertEq (hostHeader (url False "h" 80 "/")) "h" "the default port"
+      b = assertEq (hostHeader (url True "h" 80 "/")) "h:80" "80, over TLS"
   in assertEq (hostHeader (url False "::1" 81 "/")) "[::1]:81" "IPv6"
 
 theUrl : Url
@@ -45,14 +43,13 @@ key = "dGhlIHNhbXBsZSBub25jZQ=="
 @test
 theRequest : () -> () ! Test
 theRequest u =
-  let
-    text =
-      request theUrl key (V.fromList #["chat", "superchat"]) (V.fromList #[
-        ("Origin", "http://example.com")
-      ])
-    h = parseHead (S.take text (S.byteLength text - 4))
-    a = assertEq (headStart h) "GET /chat HTTP/1.1" "the request line"
-    b = assertTrue (S.endsWith "\r\n\r\n" text) "ends with a blank line"
+  let text =
+        request theUrl key (V.fromList #["chat", "superchat"]) (V.fromList #[
+          ("Origin", "http://example.com")
+        ])
+      h = parseHead (S.take text (S.byteLength text - 4))
+      a = assertEq (headStart h) "GET /chat HTTP/1.1" "the request line"
+      b = assertTrue (S.endsWith "\r\n\r\n" text) "ends with a blank line"
   in assertEq
     (headHeaders h)
     (V.fromList #[
@@ -87,20 +84,19 @@ offering p = V.singleton p
 @test
 aServerAnswerChecked : () -> () ! Test
 aServerAnswerChecked u =
-  let
-    a = assertEq (checkResponse (answer good) key none) (Ok "") "accepted"
-    b =
-      assertEq (checkResponse (answer (V.pushBack good "Sec-WebSocket-Protocol: chat")) key (offering "chat")) (Ok "chat") "a subprotocol"
-    c =
-      assertTrue (isErr (checkResponse (answer (V.pushBack good "Sec-WebSocket-Protocol: other")) key (offering "chat"))) "one not offered"
-    d =
-      assertTrue (isErr (checkResponse (answer (V.pushBack good "Sec-WebSocket-Extensions: permessage-deflate")) key none)) "an extension"
-    e =
-      assertTrue (isErr (checkResponse (answer (V.set good 3 "Sec-WebSocket-Accept: AAAA")) key none)) "the wrong accept"
-    f =
-      assertTrue (isErr (checkResponse (answer (V.set good 0 "HTTP/1.1 200 OK")) key none)) "not 101"
-    g =
-      assertTrue (isErr (checkResponse (answer (V.set good 1 "Upgrade: h2c")) key none)) "not websocket"
+  let a = assertEq (checkResponse (answer good) key none) (Ok "") "accepted"
+      b =
+        assertEq (checkResponse (answer (V.pushBack good "Sec-WebSocket-Protocol: chat")) key (offering "chat")) (Ok "chat") "a subprotocol"
+      c =
+        assertTrue (isErr (checkResponse (answer (V.pushBack good "Sec-WebSocket-Protocol: other")) key (offering "chat"))) "one not offered"
+      d =
+        assertTrue (isErr (checkResponse (answer (V.pushBack good "Sec-WebSocket-Extensions: permessage-deflate")) key none)) "an extension"
+      e =
+        assertTrue (isErr (checkResponse (answer (V.set good 3 "Sec-WebSocket-Accept: AAAA")) key none)) "the wrong accept"
+      f =
+        assertTrue (isErr (checkResponse (answer (V.set good 0 "HTTP/1.1 200 OK")) key none)) "not 101"
+      g =
+        assertTrue (isErr (checkResponse (answer (V.set good 1 "Upgrade: h2c")) key none)) "not websocket"
   in assertEq (checkResponse (answer (V.set good 2 "connection: keep-alive, Upgrade")) key none) (Ok "") "Upgrade among others"
 
 asked : Vector String
@@ -123,15 +119,14 @@ status r =
 @test
 aClientRequestChecked : () -> () ! Test
 aClientRequestChecked u =
-  let
-    a =
-      assertEq (checkRequest (answer asked)) (Ok (requestFor "/chat?room=1" (headHeaders (answer asked)), key)) "accepted"
-    b =
-      assertEq (status (checkRequest (answer (V.set asked 5 "Sec-WebSocket-Version: 8")))) 426 "an old version"
-    c =
-      assertEq (status (checkRequest (answer (V.set asked 0 "POST /chat HTTP/1.1")))) 405 "not a GET"
-    d =
-      assertEq (status (checkRequest (answer (V.set asked 4 "Sec-WebSocket-Key: c2hvcnQ=")))) 400 "a short key"
+  let a =
+        assertEq (checkRequest (answer asked)) (Ok (requestFor "/chat?room=1" (headHeaders (answer asked)), key)) "accepted"
+      b =
+        assertEq (status (checkRequest (answer (V.set asked 5 "Sec-WebSocket-Version: 8")))) 426 "an old version"
+      c =
+        assertEq (status (checkRequest (answer (V.set asked 0 "POST /chat HTTP/1.1")))) 405 "not a GET"
+      d =
+        assertEq (status (checkRequest (answer (V.set asked 4 "Sec-WebSocket-Key: c2hvcnQ=")))) 400 "a short key"
   in assertEq (status (checkRequest (answer (V.set asked 2 "Upgrade: h2c")))) 400 "not websocket"
 
 @test
