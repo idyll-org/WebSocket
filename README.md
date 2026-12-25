@@ -5,31 +5,32 @@ WebSockets for [Idyll](https://github.com/idyll-org/Idyll), by
 `wss://`, and a small server for a `Std.Net` listener.
 
 ```idris
-use Std.Tuple (fst, snd)
-use WebSocket (Socket, connect, sendText, receive, close, errorMessage)
+use WebSocket (connect, sendText, receive, close, errorMessage)
 use WebSocket.Message.*
 
 main : () -> () ! Eff
-main u = case connect "wss://echo.example.com/" of
-  Err e -> putStrLn (errorMessage e)
-  Ok ws ->
-    let s = sendText ws "hello" in
-    case receive ws of
-      Ok got ->
-        let shown = case fst got of
-                      Text t -> putStrLn t
-                      _ -> ()
-        in
-        let c = close (snd got) 1000 "done" in
-        ()
-      Err e -> putStrLn (errorMessage e)
+main u =
+  case connect "wss://echo.example.com/" of
+    Err e -> putStrLn (errorMessage e)
+    Ok ws ->
+      let s = sendText ws "hello"
+      in case receive ws of
+        Err e -> putStrLn (errorMessage e)
+        Ok (message, after) ->
+          let shown =
+                case message of
+                  Text t -> putStrLn t
+                  _ -> ()
+              c = close after 1000 "done"
+          in ()
 ```
 
 A connection is a `Socket`, and a `Socket` is a value. `receive` answers a
 message together with the socket as it is after it -- what was read past the
 message, the pieces of one still arriving in fragments, whether a close was
-sent -- and the next `receive` takes that one. Sending changes nothing, and
-answers only whether the message went.
+sent -- and the next `receive` takes that one. `sendText`, `sendBinary` and
+`ping` send a message, and `send` any `Message` but a `Close`. Sending changes
+nothing, and answers only whether the message went.
 
 A message is whole when it arrives: `Text`, `Binary`, `Ping`, `Pong` or
 `Close code reason`. Fragments are joined first. A ping has already been
@@ -43,10 +44,8 @@ heartbeat to send, a queue to look at -- is written with it.
 
 ## Requirements
 
-WebSocket uses `Std.Net` and `Std.Tls`, which come with
-[Idyll PR #87](https://github.com/idyll-org/Idyll/pull/87). Until it is merged
-and released, the released `idyll` does not have them, and this package does
-not build with it: build Idyll from that branch.
+WebSocket uses `Std.Net` and `Std.Tls`, which Idyll v0.1.0-alpha does not
+have. Until 0.1.0 is released, use a nightly build: `idyllup install nightly`.
 
 ## The rules it keeps
 
@@ -76,10 +75,10 @@ and makes its handshake key, with bytes from `Std.Random`, which is not a
 cryptographic source: fast, but predictable to someone who can see enough of
 its output. RFC 6455 (section 10.3) asks for keys an attacker cannot predict,
 since masking is there to keep a client's frames from being read by proxies
-as requests of their own. Until Idyll's standard library has a cryptographic
-source of randomness, treat the masking as what it is: the form of the
-protocol, not its protection. Everything random comes from one function, so
-the change will be one line.
+as requests of their own. Idyll has such bytes now (`secureBytes`, under the
+`Entropy` effect), but this package does not use them yet. Until it does,
+treat the masking as what it is: the form of the protocol, not its
+protection.
 
 ## Configuring
 
@@ -118,28 +117,29 @@ Upgrade Required.
 
 ## A server
 
-`accept stream` answers the handshake on a stream a listener took, and
+`accept stream` answers the handshake on a stream a listener took
+(`acceptWith config stream`, by a `Config` of yours), and
 `serveOn listener config handler` gives each connection a thread of its own:
 
 ```idris
 use Std.Net as Net
-use Std.Tuple (fst, snd)
 use WebSocket (Socket, serveOn, defaults, receive, sendText)
 use WebSocket.Message.*
 
 @terminating
 echo : Socket -> () ! Eff
-echo ws = case receive ws of
-  Ok got -> case fst got of
-    Text t -> let s = sendText (snd got) t in echo (snd got)
-    Close code why -> ()
-    _ -> echo (snd got)
-  Err e -> ()
+echo ws =
+  case receive ws of
+    Ok (Text t, after) -> let s = sendText after t in echo after
+    Ok (Close code why, after) -> ()
+    Ok (other, after) -> echo after
+    Err e -> ()
 
 main : () -> () ! Eff
-main u = case Net.listen "127.0.0.1" 9001 of
-  Ok l -> serveOn l defaults echo
-  Err why -> putStrLn why
+main u =
+  case Net.listen "127.0.0.1" 9001 of
+    Ok l -> serveOn l defaults echo
+    Err why -> putStrLn why
 ```
 
 `requestOf ws` is what the client asked for: `requestTarget` gives its
