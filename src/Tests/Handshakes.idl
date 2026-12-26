@@ -127,7 +127,7 @@ aClientRequestChecked u =
         assertEq (status (checkRequest (answer (V.set asked 0 "POST /chat HTTP/1.1")))) 405 "not a GET"
       d =
         assertEq (status (checkRequest (answer (V.set asked 4 "Sec-WebSocket-Key: c2hvcnQ=")))) 400 "a short key"
-  in assertEq (status (checkRequest (answer (V.set asked 2 "Upgrade: h2c")))) 400 "not websocket"
+  in assertEq (V.set asked 2 "Upgrade: h2c" |> answer |> checkRequest |> status) 400 "not websocket"
 
 @test
 theServerAnswer : () -> () ! Test
