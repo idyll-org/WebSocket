@@ -79,7 +79,7 @@ rounds w i a b c d e
 -- `state` after the 64-byte block of `bytes` at `at`.
 compress : Array UInt32 -> Array UInt8 -> Int -> Array UInt32
 compress state bytes at =
-  let w = schedule 16 (load bytes at 0 #[; ])
+  let w = schedule 16 (load bytes at 0 #[;])
       s = \(k : Int) -> word state k
       out = arrayFromList (rounds w 0 (s 0) (s 1) (s 2) (s 3) (s 4))
   in St.freeze (St.forRange 0 5 (\k r ->
