@@ -13,6 +13,7 @@ use Std.Thread as Thread
 use Std.Bytes (bytesToHex)
 use WebSocket.Conn (Socket, Message, Error, Config, acceptWith, receiveWithin, errorMessage, streamOf)
 use WebSocket.Conn.Error (Invalid)
+use Std.Tuple (fst, snd)
 
 -- Bytes compared by their hex, which Std can show and compare.
 @pub(pkg)
@@ -35,9 +36,9 @@ flatten r =
   case r of
     Err why -> Err why
     Ok pair ->
-      case Std.Tuple.snd pair of
+      case snd pair of
         Err why -> Err ("the server: " ++ why)
-        Ok theirs -> Ok (Std.Tuple.fst pair, theirs)
+        Ok theirs -> Ok (fst pair, theirs)
 
 -- `script` serving the first connection to a new listener, by `c`, and
 -- `client` given the listener's URL: what each answered.
@@ -50,7 +51,7 @@ serveOne l script =
   case Net.accept l of
     Err why -> Err ("accept: " ++ why)
     Ok accepted ->
-      let s = Std.Tuple.fst accepted
+      let s = fst accepted
           t = Net.setTimeout s 5000
       in Ok (script s)
 
@@ -78,9 +79,9 @@ next ws =
   case receiveWithin 5000 ws of
     Err e -> Err e
     Ok got ->
-      case Std.Tuple.fst got of
+      case fst got of
         Nothing -> Err (Invalid "nothing came within five seconds")
-        Just m -> Ok (m, Std.Tuple.snd got)
+        Just m -> Ok (m, snd got)
 
 -- Just the next message, or the error.
 @pub(pkg)
@@ -88,7 +89,7 @@ nextMessage : Socket -> Result Error Message ! {Net, Random, Time | e}
 nextMessage ws =
   case next ws of
     Err e -> Err e
-    Ok got -> Ok (Std.Tuple.fst got)
+    Ok got -> Ok (fst got)
 
 -- Bytes to the peer as they are: frames made by hand.
 @pub(pkg)

@@ -14,6 +14,7 @@ use WebSocket.Conn.*
 use WebSocket.Conn.Message.*
 use WebSocket.Conn.Error.*
 use WebSocket.Tests.Support (session, rawSession, next, nextMessage, raw, repeated)
+use Std.Tuple (fst, snd)
 
 isInvalid : Result Error a -> Bool
 isInvalid r =
@@ -85,8 +86,8 @@ aHandshakeHasOneDeadline u =
   in case rawSession dripper client of
     Err why -> failWith why
     Ok got ->
-      let a = assertTrue (got |> Std.Tuple.fst |> Std.Tuple.fst |> isHandshakeError) "it failed"
-      in assertTrue (Std.Tuple.snd (Std.Tuple.fst got) < 2500000000) "within about the second it was given"
+      let a = assertTrue (got |> fst |> fst |> isHandshakeError) "it failed"
+      in assertTrue (snd (fst got) < 2500000000) "within about the second it was given"
 
 closeAsMessage : String -> Result Error () ! {Net, Random, Time | e}
 closeAsMessage url =
@@ -103,8 +104,8 @@ aCloseIsNotSentAsAMessage u =
   case session defaults nextMessage closeAsMessage of
     Err why -> failWith why
     Ok got ->
-      let a = assertTrue (isInvalid (Std.Tuple.fst got)) "refused"
-      in assertEq (Std.Tuple.snd got) (Ok (Close 1000 "")) "and the real close came once"
+      let a = assertTrue (isInvalid (fst got)) "refused"
+      in assertEq (snd got) (Ok (Close 1000 "")) "and the real close came once"
 
 emptyFragment : Array UInt8
 emptyFragment = #[toUInt8 0; toUInt8 0]
@@ -144,7 +145,7 @@ tooManyFragments u =
     Err why -> failWith why
     -- The server may see the close, or -- having written past what the
     -- client read before it hung up -- a reset.
-    Ok got -> assertTrue (is1009 (Std.Tuple.fst got)) "1009"
+    Ok got -> assertTrue (is1009 (fst got)) "1009"
 
 portOf : String -> Int
 portOf url =
@@ -168,7 +169,7 @@ answerTo : String -> String ! Eff
 answerTo head =
   case rawSession (acceptWith defaults) (sends head) of
     Err why -> why
-    Ok got -> Std.Tuple.fst got
+    Ok got -> fst got
 
 good : String
 good =
@@ -208,8 +209,8 @@ aSilentTlsServerTimesOut u =
   in case rawSession silent client of
     Err why -> failWith why
     Ok got ->
-      let a = assertTrue (got |> Std.Tuple.fst |> Std.Tuple.fst |> isIoOrHandshake) "it failed"
-      in assertTrue (Std.Tuple.snd (Std.Tuple.fst got) < 2500000000) "within about the time it was given"
+      let a = assertTrue (got |> fst |> fst |> isIoOrHandshake) "it failed"
+      in assertTrue (snd (fst got) < 2500000000) "within about the time it was given"
 
 @test
 aServerReadsOnlyTokenNamesAndCleanLines : () -> () ! Eff
