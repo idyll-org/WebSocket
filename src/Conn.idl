@@ -180,6 +180,7 @@ data State
   | Done Int String
 
 use State.*
+use Std.Tuple (fst, snd)
 
 -- An open connection.
 @pub
@@ -302,12 +303,12 @@ clientHandshake s c u deadline =
       case readHead s bytesEmpty 0 deadline of
         Err e -> Err e
         Ok got ->
-          let h = got |> Std.Tuple.fst |> bytesToString |> Hs.parseHead
+          let h = got |> fst |> bytesToString |> Hs.parseHead
           in case Hs.checkResponse h key c.protocols of
             Err why -> Err (Handshake why)
             Ok chosen ->
               let t2 = Net.setTimeout s 0
-              in Ok (socket s Client c chosen (Hs.requestFor (Hs.urlTarget u) (Hs.headHeaders h)) (Std.Tuple.snd got))
+              in Ok (socket s Client c chosen (Hs.requestFor (Hs.urlTarget u) (Hs.headHeaders h)) (snd got))
 
 -- The handshake a client sent on `s`, a stream a listener took, answered:
 -- the connection, with the `defaults`.
@@ -330,7 +331,7 @@ acceptWith c s =
           x = Net.close s
       in Err e
     Ok got ->
-      let text = bytesToString (Std.Tuple.fst got)
+      let text = bytesToString (fst got)
           h = Hs.parseHead text
           checked =
             case Hs.strictHead text of
@@ -338,9 +339,9 @@ acceptWith c s =
               Nothing -> Hs.checkRequest h
       in case checked of
         Err refused ->
-          let w = Net.writeText s (Hs.refusal (Std.Tuple.fst refused) (Std.Tuple.snd refused))
+          let w = Net.writeText s (Hs.refusal (fst refused) (snd refused))
               x = Net.close s
-          in Err (Handshake (Std.Tuple.snd refused))
+          in Err (Handshake (snd refused))
         Ok ok ->
           let offered =
                 h
@@ -354,11 +355,9 @@ acceptWith c s =
                 V.getOr "" (V.filter (\(p : String) ->
                   V.any (\(q : String) -> q == p) c.protocols) offered) 0
               t = Net.setTimeout s (max 1 c.writeTimeout)
-          in case Net.writeText s (Hs.response (Std.Tuple.snd ok) chosen) of
+          in case Net.writeText s (Hs.response (snd ok) chosen) of
             Err why -> let x = Net.close s in Err (Io why)
-            Ok v ->
-              let t2 = Net.setTimeout s 0
-              in Ok (socket s Server c chosen (Std.Tuple.fst ok) (Std.Tuple.snd got))
+            Ok v -> let t2 = Net.setTimeout s 0 in Ok (socket s Server c chosen (fst ok) (snd got))
 
 -- Each connection `l` takes, its handshake answered and handed to `handler`
 -- on a thread of its own, until `l` is closed. A handshake that fails is
@@ -371,7 +370,7 @@ serveOn l c handler =
   case Net.accept l of
     Err why -> if listenerClosed l then () else let w = sleep 100 in serveOn l c handler
     Ok accepted ->
-      let s = Std.Tuple.fst accepted
+      let s = fst accepted
           t =
             Thread.spawn (\(u : ()) ->
               Http.onItsOwn (\(v : ()) ->
@@ -387,7 +386,7 @@ acceptOn : Listener -> Config -> Result Error Socket ! {Net, Time | e}
 acceptOn l c =
   case Net.accept l of
     Err why -> Err (Io why)
-    Ok accepted -> acceptWith c (Std.Tuple.fst accepted)
+    Ok accepted -> acceptWith c (fst accepted)
 
 listenerClosed : Listener -> Bool ! {Net | e}
 listenerClosed l =
@@ -578,9 +577,8 @@ drain : Socket -> Int -> () ! {Net, Random, Time | e}
 drain ws deadline =
   case next ws deadline of
     Ok got ->
-      case Std.Tuple.fst got of
-        Just m ->
-          if isCloseMessage m then Net.close ws.stream else drain (Std.Tuple.snd got) deadline
+      case fst got of
+        Just m -> if isCloseMessage m then Net.close ws.stream else drain (snd got) deadline
         Nothing -> Net.close ws.stream
     Err e -> Net.close ws.stream
 
@@ -605,9 +603,9 @@ receive ws =
   case next ws 0 of
     Err e -> Err e
     Ok got ->
-      case Std.Tuple.fst got of
-        Just m -> Ok (m, Std.Tuple.snd got)
-        Nothing -> receive (Std.Tuple.snd got)
+      case fst got of
+        Just m -> Ok (m, snd got)
+        Nothing -> receive (snd got)
 
 -- The next message if one comes within `millis` milliseconds, or `Nothing`,
 -- and the socket after: what was read of a message that has not finished
@@ -626,15 +624,15 @@ next ws deadline =
       case nextFrame ws deadline of
         Err e -> Err e
         Ok got ->
-          case Std.Tuple.fst got of
-            Nothing -> Ok (Nothing, Std.Tuple.snd got)
+          case fst got of
+            Nothing -> Ok (Nothing, snd got)
             Just f ->
-              case message (Std.Tuple.snd got) f of
+              case message (snd got) f of
                 Err e -> Err e
                 Ok made ->
-                  case Std.Tuple.fst made of
-                    Just m -> Ok (Just m, Std.Tuple.snd made)
-                    Nothing -> next (Std.Tuple.snd made) deadline
+                  case fst made of
+                    Just m -> Ok (Just m, snd made)
+                    Nothing -> next (snd made) deadline
 
 -- What frame `f` makes: a message, or `Nothing` where it was a fragment of
 -- one still coming.
@@ -732,10 +730,7 @@ nextFrame ws deadline
   | ws.size < ws.need =
     case readMore ws deadline of
       Err e -> Err e
-      Ok more ->
-        if Std.Tuple.fst more
-          then nextFrame (Std.Tuple.snd more) deadline
-          else Ok (Nothing, Std.Tuple.snd more)
+      Ok more -> if fst more then nextFrame (snd more) deadline else Ok (Nothing, snd more)
   | otherwise =
     let joined = gathered ws
     in case decode (rulesOf joined) joined.buffer joined.pos of

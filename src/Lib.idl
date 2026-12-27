@@ -33,11 +33,7 @@
 -- answers its handshake, and `serveOn` gives each connection a thread.
 -- `WebSocket.Frame` and `WebSocket.Handshake` are public too.
 
-@pub
-use WebSocket.Conn.*
-@pub
-use WebSocket.Sha1 (sha1)
-@pub
-use WebSocket.Utf8 (valid)
-@pub
-use WebSocket.Handshake (Request, Url, parseUrl, acceptFor, requestTarget, requestHeaders)
+@pub use WebSocket.Conn.*
+@pub use WebSocket.Sha1 (sha1)
+@pub use WebSocket.Utf8 (valid)
+@pub use WebSocket.Handshake (Request, Url, parseUrl, acceptFor, requestTarget, requestHeaders)

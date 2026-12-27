@@ -14,6 +14,7 @@ use WebSocket.Conn.Error.*
 use WebSocket.Frame (Frame, Opcode, Rules, Decoded, encode, decode, rules)
 use WebSocket.Handshake (request, parseUrl, urlHost, urlPort)
 use WebSocket.Tests.Support (session, rawSession, next, nextMessage, raw, repeated)
+use Std.Tuple (fst, snd)
 
 -- Bytes from their values.
 bytes : List Int -> Array UInt8
@@ -56,7 +57,7 @@ failure : Config -> Array UInt8 -> (Int, Int) ! Eff
 failure c wire =
   case scripted c wire of
     Err why -> (0 - 1, 0 - 1)
-    Ok got -> (protocolCode (Std.Tuple.fst got), closedCode (Std.Tuple.snd got))
+    Ok got -> (protocolCode (fst got), closedCode (snd got))
 
 refusedWith : Int -> Array UInt8 -> String -> () ! Eff
 refusedWith code wire what = assertEq (failure defaults wire) (code, code) what
@@ -138,7 +139,7 @@ aMessageAtTheLimit u =
   let small = { defaults | maxMessage = 1000 }
   in case scripted small (bytesConcat (bytes #[130, 126, 3, 232]) (zeros 1000)) of
     Err why -> failWith why
-    Ok got -> assertEq (Std.Tuple.fst got) (Ok (Binary (zeros 1000))) "1000 bytes"
+    Ok got -> assertEq (fst got) (Ok (Binary (zeros 1000))) "1000 bytes"
 
 twoMessages : String -> (Result Error Message, Result Error Message) ! {Net, Random, Time | e}
 twoMessages url =
@@ -147,7 +148,7 @@ twoMessages url =
     Ok ws ->
       case next ws of
         Err e -> (Err e, Err e)
-        Ok got -> (Ok (Std.Tuple.fst got), nextMessage (Std.Tuple.snd got))
+        Ok got -> (Ok (fst got), nextMessage (snd got))
 
 -- A ping between the fragments of a text is answered, and the text comes
 -- whole after it.
@@ -158,10 +159,9 @@ aPingBetweenFragments u =
   in case session defaults (writesThenReads wire) twoMessages of
     Err why -> failWith why
     Ok got ->
-      let a =
-            assertEq (Std.Tuple.fst (Std.Tuple.fst got)) (Ok (Ping (stringToBytes "!"))) "the ping first"
-          b = assertEq (Std.Tuple.snd (Std.Tuple.fst got)) (Ok (Text "Hello")) "then the text"
-      in assertEq (Std.Tuple.snd got) (Ok (Pong (stringToBytes "!"))) "the pong went"
+      let a = assertEq (fst (fst got)) (Ok (Ping (stringToBytes "!"))) "the ping first"
+          b = assertEq (snd (fst got)) (Ok (Text "Hello")) "then the text"
+      in assertEq (snd got) (Ok (Pong (stringToBytes "!"))) "the pong went"
 
 isClosed1006 : Result Error Message -> Bool
 isClosed1006 r =
@@ -178,7 +178,7 @@ anAbruptEnd : () -> () ! Eff
 anAbruptEnd u =
   case session defaults abort (takesOne defaults) of
     Err why -> failWith why
-    Ok got -> assertTrue (isClosed1006 (Std.Tuple.fst got)) "1006"
+    Ok got -> assertTrue (isClosed1006 (fst got)) "1006"
 
 -- The code of the first close frame on `s`, unmasked, as a server sends it.
 @terminating
@@ -218,5 +218,5 @@ anUnmaskedClientFrame u =
   case session defaults nextMessage unmaskedClient of
     Err why -> failWith why
     Ok got ->
-      let a = assertEq (Std.Tuple.fst got) 1002 "the server's close"
-      in assertTrue (isProtocol1002 (Std.Tuple.snd got)) "the server's error"
+      let a = assertEq (fst got) 1002 "the server's close"
+      in assertTrue (isProtocol1002 (snd got)) "the server's error"

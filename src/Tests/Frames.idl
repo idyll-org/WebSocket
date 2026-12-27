@@ -6,6 +6,7 @@ use Std.String as S
 use Std.Bytes (stringToBytes, bytesEmpty, bytesSlice)
 use WebSocket.Frame (Frame, Opcode, Decoded, Rules, encode, decode, mask, rules)
 use WebSocket.Tests.Support (assertBytes, repeated)
+use Std.Collections.List (map)
 
 fromClient : Rules
 fromClient = rules True 1048576
@@ -18,7 +19,7 @@ frame op isFin p = Frame { fin = isFin, opcode = op, payload = p }
 
 -- Bytes from their values.
 bytes : List Int -> Array UInt8
-bytes xs = arrayFromList (Std.Collections.List.map toUInt8 xs)
+bytes xs = arrayFromList (map toUInt8 xs)
 
 hello : Array UInt8
 hello = stringToBytes "Hello"
@@ -118,7 +119,7 @@ readsBack n =
 @test
 everyLengthReadsBack : () -> () ! Test
 everyLengthReadsBack u =
-  let back = Std.Collections.List.map readsBack #[0, 1, 125, 126, 127, 65535, 65536, 70000]
+  let back = map readsBack #[0, 1, 125, 126, 127, 65535, 65536, 70000]
   in assertEq back #[True, True, True, True, True, True, True, True] "each length"
 
 @test

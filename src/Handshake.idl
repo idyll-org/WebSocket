@@ -29,6 +29,7 @@ use Std.Num.Int (min)
 use Std.Bytes (stringToBytes)
 use Base64 as B
 use WebSocket.Sha1 (sha1)
+use Std.Collections.List as List
 
 -- The GUID RFC 6455 has a server append to the client's key.
 @pub
@@ -132,13 +133,13 @@ visible : Char -> Bool
 visible c = charCode c > 32 and charCode c < 127
 
 allVisible : String -> Bool
-allVisible s = Std.Collections.List.all visible (S.chars s)
+allVisible s = List.all visible (S.chars s)
 
 -- Whether `t` is an HTTP token (RFC 9110): what a header's name, and a
 -- subprotocol, has to be.
 @pub
 isToken : String -> Bool
-isToken t = t != "" and Std.Collections.List.all tokenChar (S.chars t)
+isToken t = t != "" and List.all tokenChar (S.chars t)
 
 tokenChar : Char -> Bool
 tokenChar c =
@@ -151,7 +152,7 @@ tokenChar c =
 -- control character but a tab.
 @pub
 isHeaderValue : String -> Bool
-isHeaderValue v = Std.Collections.List.all valueChar (S.chars v)
+isHeaderValue v = List.all valueChar (S.chars v)
 
 valueChar : Char -> Bool
 valueChar c = (charCode c >= 32 and charCode c != 127) or c == '\t'
@@ -326,7 +327,7 @@ header name headers =
 hasToken : String -> String -> Bool
 hasToken token value =
   let want = S.toLower token
-  in Std.Collections.List.any (\(t : String) -> S.toLower (S.trim t) == want) (S.split "," value)
+  in List.any (\(t : String) -> S.toLower (S.trim t) == want) (S.split "," value)
 
 getHeader : Head -> String -> String
 getHeader h n = M.withDefault "" (header n h.headers)
