@@ -24,7 +24,8 @@ use Std.Maybe as M
 use Std.Bool (not)
 use Std.Num.Int (max, min)
 use Std.Num.Bits (bitAnd, shr)
-use Std.Bytes (stringToBytes, bytesToString, bytesEmpty, bytesSlice, bytesConcat, bytesPush)
+use Std.Bytes as Bytes
+use Std.Bytes (stringToBytes, bytesToString)
 use WebSocket.Frame (Frame, Opcode, Decoded, Rules, encode, decode, maxControl, sameBytes, showBytes)
 use WebSocket.Handshake as Hs
 use WebSocket.Handshake (Url, Head, Request)
@@ -300,7 +301,7 @@ clientHandshake s c u deadline =
   in case Net.writeText s text of
     Err why -> Err (Io why)
     Ok v ->
-      case readHead s bytesEmpty 0 deadline of
+      case readHead s Bytes.empty 0 deadline of
         Err e -> Err e
         Ok got ->
           let h = got |> fst |> bytesToString |> Hs.parseHead
@@ -325,7 +326,7 @@ isTooLong e = e == Handshake tooLong
 acceptWith : Config -> Stream -> Result Error Socket ! {Net, Time | e}
 acceptWith c s =
   let deadline = clock () + max 1 c.handshakeTimeout
-  in case readHead s bytesEmpty 0 deadline of
+  in case readHead s Bytes.empty 0 deadline of
     Err e ->
       let w = if isTooLong e then Net.writeText s (Hs.refusal 431 tooLong) else Ok ()
           x = Net.close s
@@ -413,7 +414,7 @@ readHead
   -> Result Error (Array UInt8, Array UInt8) ! {Net, Time | e}
 readHead s have from deadline =
   case blankAt have from of
-    Just i -> Ok (bytesSlice have 0 i, bytesSlice have (i + 4) (arrayLen have))
+    Just i -> Ok (Bytes.slice have 0 i, Bytes.slice have (i + 4) (arrayLen have))
     Nothing ->
       let wait = deadline - clock ()
       in if arrayLen have >= maxHead
@@ -426,7 +427,7 @@ readHead s have from deadline =
                  Ok more ->
                    if arrayLen more == 0
                      then Err (Handshake "the connection closed during the handshake")
-                     else readHead s (bytesConcat have more) (max 0 (arrayLen have - 3)) deadline
+                     else readHead s (Bytes.append have more) (max 0 (arrayLen have - 3)) deadline
 
 byteIs : Array UInt8 -> Int -> Int -> Bool
 byteIs b i v = toInt (arrayGetOr (toUInt8 0) b i) == v
@@ -446,16 +447,16 @@ blankAt b i
 randomFrom : Int -> Array UInt8 -> Int -> Array UInt8 ! {Random | e}
 randomFrom n acc k
   | k >= n = acc
-  | otherwise = randomFrom n (bytesPush acc (Std.Random.between 0 256)) (k + 1)
+  | otherwise = randomFrom n (Bytes.push acc (Std.Random.between 0 256)) (k + 1)
 
 randomBytes : Int -> Array UInt8 ! {Random | e}
-randomBytes n = randomFrom n bytesEmpty 0
+randomBytes n = randomFrom n Bytes.empty 0
 
 -- --- sending ----------------------------------------------------------------
 
 writeFrame : Socket -> Frame -> Result Error () ! {Net, Random | e}
 writeFrame ws f =
-  let key = if ws.role == Client then randomBytes 4 else bytesEmpty
+  let key = if ws.role == Client then randomBytes 4 else Bytes.empty
       t = Net.setTimeout ws.stream (max 1 ws.config.writeTimeout)
   in case Net.write ws.stream (encode f key) of
     Err why -> Err (Io why)
@@ -476,7 +477,7 @@ writePieces
 writePieces ws op payload size at first =
   let n = arrayLen payload
       to = min n (at + size)
-      f = frame (to >= n) (if first then op else Opcode.Continuation) (bytesSlice payload at to)
+      f = frame (to >= n) (if first then op else Opcode.Continuation) (Bytes.slice payload at to)
   in case writeFrame ws f of
     Err e -> Err e
     Ok v -> if to >= n then Ok () else writePieces ws op payload size to False
@@ -542,7 +543,7 @@ closePayload code why
     Err (Invalid (showInt code ++ " is not a close code an endpoint may send"))
   | arrayLen reason > maxControl - 2 = Err (Invalid "a close reason has at most 123 bytes")
   | otherwise =
-    Ok (bytesConcat (bytesPush (bytesPush bytesEmpty (shr code 8)) (bitAnd code 255)) reason)
+    Ok (Bytes.append (Bytes.push (Bytes.push Bytes.empty (shr code 8)) (bitAnd code 255)) reason)
   where
     reason = stringToBytes why
 
@@ -691,8 +692,8 @@ closing ws payload
     let echoed =
           if ws.state == Open
             then writeFrame ws (frame True Opcode.Close (if n >= 2
-              then bytesSlice payload 0 2
-              else bytesEmpty))
+              then Bytes.slice payload 0 2
+              else Bytes.empty))
             else Ok ()
         x = Net.close ws.stream
         why = bytesToString reason
@@ -703,7 +704,7 @@ closing ws payload
       if n >= 2
         then toInt (arrayGetOr (toUInt8 0) payload 0) * 256 + toInt (arrayGetOr (toUInt8 0) payload 1)
         else 1005
-    reason = if n > 2 then bytesSlice payload 2 n else bytesEmpty
+    reason = if n > 2 then Bytes.slice payload 2 n else Bytes.empty
 
 -- Fail the connection: a close frame of `code` and `why`, sent as far as it
 -- goes, and the stream let go.
@@ -739,7 +740,7 @@ nextFrame ws deadline
         let left = joined.size - (used - joined.pos)
             after =
               if left == 0
-                then { joined | buffer = bytesEmpty, pos = 0, size = 0, need = 2 }
+                then { joined | buffer = Bytes.empty, pos = 0, size = 0, need = 2 }
                 else { joined | pos = used, size = left, need = 2 }
         in Ok (Just f, after)
       Decoded.Bad code why ->
@@ -753,7 +754,7 @@ gathered : Socket -> Socket
 gathered ws
   | V.isEmpty ws.parts = ws
   | otherwise =
-    let rest = if ws.pos == 0 then ws.buffer else bytesSlice ws.buffer ws.pos (arrayLen ws.buffer)
+    let rest = if ws.pos == 0 then ws.buffer else Bytes.slice ws.buffer ws.pos (arrayLen ws.buffer)
         all = if arrayLen rest == 0 then ws.parts else V.pushFront ws.parts rest
     in { ws | buffer = joinAll all, pos = 0, parts = V.empty }
 
@@ -780,8 +781,8 @@ readMore ws deadline =
 @terminating
 joinAll : Vector (Array UInt8) -> Array UInt8
 joinAll xs
-  | n == 0 = bytesEmpty
-  | n == 1 = V.getOr bytesEmpty xs 0
-  | otherwise = bytesConcat (joinAll (V.take xs (n / 2))) (joinAll (V.drop xs (n / 2)))
+  | n == 0 = Bytes.empty
+  | n == 1 = V.getOr Bytes.empty xs 0
+  | otherwise = Bytes.append (joinAll (V.take xs (n / 2))) (joinAll (V.drop xs (n / 2)))
   where
     n = V.len xs

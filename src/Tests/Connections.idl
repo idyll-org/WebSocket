@@ -8,7 +8,8 @@ use Std.Net (Stream)
 use Std.Tls as Tls
 use Std.Collections.Vector as V
 use Std.Collections.List as L
-use Std.Bytes (stringToBytes, bytesEmpty, bytesSlice)
+use Std.Bytes as Bytes
+use Std.Bytes (stringToBytes)
 use WebSocket.Conn.*
 use WebSocket.Conn.Message.*
 use WebSocket.Conn.Error.*
@@ -187,13 +188,17 @@ theRequestReachesTheServer u =
 
 patience : Array UInt8
 patience =
-  encode (Frame { fin = True, opcode = Opcode.Text, payload = stringToBytes "patience" }) bytesEmpty
+  encode (Frame {
+    fin = True,
+    opcode = Opcode.Text,
+    payload = stringToBytes "patience"
+  }) Bytes.empty
 
 slowSender : Socket -> Result Error Message ! {Net, Random, Time | e}
 slowSender ws =
-  let a = raw ws (bytesSlice patience 0 5)
+  let a = raw ws (Bytes.slice patience 0 5)
       b = sleep 400
-      c = raw ws (bytesSlice patience 5 (arrayLen patience))
+      c = raw ws (Bytes.slice patience 5 (arrayLen patience))
   in nextMessage ws
 
 waiter : String -> (Result Error (Maybe Message), Result Error Message) ! {Net, Random, Time | e}

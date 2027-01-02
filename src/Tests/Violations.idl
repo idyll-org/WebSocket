@@ -7,7 +7,8 @@ use Std.String as S
 use Std.Net as Net
 use Std.Net (Stream)
 use Std.Collections.Vector as V
-use Std.Bytes (stringToBytes, bytesEmpty, bytesSlice, bytesConcat)
+use Std.Bytes as Bytes
+use Std.Bytes (stringToBytes)
 use WebSocket.Conn.*
 use WebSocket.Conn.Message.*
 use WebSocket.Conn.Error.*
@@ -84,7 +85,7 @@ aFragmentedPing u = refusedWith 1002 (bytes #[9, 0]) "a ping without FIN"
 @test
 aLongPing : () -> () ! Eff
 aLongPing u =
-  refusedWith 1002 (bytesConcat (bytes #[137, 126, 0, 126]) (zeros 126)) "a 126-byte ping"
+  refusedWith 1002 (Bytes.append (bytes #[137, 126, 0, 126]) (zeros 126)) "a 126-byte ping"
 
 @test
 aContinuationOfNothing : () -> () ! Eff
@@ -126,18 +127,18 @@ aCloseCodeNoPeerSends u =
 aMessageTooLarge : () -> () ! Eff
 aMessageTooLarge u =
   let small = { defaults | maxMessage = 1000 }
-      one = bytesConcat (bytes #[130, 126, 7, 208]) (zeros 2000)
-      frag = bytesConcat (bytes #[2, 126, 1, 144]) (zeros 400)
-      cont = bytesConcat (bytes #[0, 126, 1, 144]) (zeros 400)
+      one = Bytes.append (bytes #[130, 126, 7, 208]) (zeros 2000)
+      frag = Bytes.append (bytes #[2, 126, 1, 144]) (zeros 400)
+      cont = Bytes.append (bytes #[0, 126, 1, 144]) (zeros 400)
       a = assertEq (failure small one) (1009, 1009) "one frame"
-  in assertEq (failure small (bytesConcat (bytesConcat frag cont) cont)) (1009, 1009) "three fragments"
+  in assertEq (failure small (Bytes.append (Bytes.append frag cont) cont)) (1009, 1009) "three fragments"
 
 -- A message of exactly `maxMessage` bytes is fine.
 @test
 aMessageAtTheLimit : () -> () ! Eff
 aMessageAtTheLimit u =
   let small = { defaults | maxMessage = 1000 }
-  in case scripted small (bytesConcat (bytes #[130, 126, 3, 232]) (zeros 1000)) of
+  in case scripted small (Bytes.append (bytes #[130, 126, 3, 232]) (zeros 1000)) of
     Err why -> failWith why
     Ok got -> assertEq (fst got) (Ok (Binary (zeros 1000))) "1000 bytes"
 
@@ -188,11 +189,11 @@ closeCodeOn s have =
     Decoded.Got f used ->
       if WebSocket.Frame.opcode f == Opcode.Close
         then toInt (arrayGetOr (toUInt8 0) (WebSocket.Frame.payload f) 0) * 256 + toInt (arrayGetOr (toUInt8 0) (WebSocket.Frame.payload f) 1)
-        else closeCodeOn s (bytesSlice have used (arrayLen have))
+        else closeCodeOn s (Bytes.slice have used (arrayLen have))
     Decoded.Bad c why -> 0 - 1
     Decoded.More n ->
       case Net.read s 4096 of
-        Ok more -> if arrayLen more == 0 then 0 else closeCodeOn s (bytesConcat have more)
+        Ok more -> if arrayLen more == 0 then 0 else closeCodeOn s (Bytes.append have more)
         Err why -> 0
 
 unmaskedClient : String -> Int ! {Net | e}
@@ -206,7 +207,7 @@ unmaskedClient url =
           let w = Net.writeText s (request u "dGhlIHNhbXBsZSBub25jZQ==" V.empty V.empty)
               h = Net.read s 4096
               x = Net.write s (bytes #[129, 1, 97])
-          in closeCodeOn s bytesEmpty
+          in closeCodeOn s Bytes.empty
 
 isProtocol1002 : Result Error Message -> Bool
 isProtocol1002 r = protocolCode r == 1002

@@ -26,7 +26,7 @@
 use Std.St as St
 use Std.Bool (not)
 use Std.Num.Bits (bitAnd, bitOr, bitXor, shl, shr)
-use Std.Bytes (bytesEmpty, bytesSlice)
+use Std.Bytes as Bytes
 
 -- What a frame carries.
 @pub
@@ -129,7 +129,7 @@ byteAt b i = arrayGetOr (toUInt8 0) b i
 -- copied once.
 unmaskAt : Array UInt8 -> Array UInt8 -> Int -> Int -> Array UInt8
 unmaskAt key b at n
-  | n == 0 = bytesEmpty
+  | n == 0 = Bytes.empty
   | otherwise =
     St.freeze (St.forRange 0 n (\i out ->
       St.set out i (bitXor (byteAt b (at + i)) (byteAt key (i % 4)))) (St.newArray n (toUInt8 0)))
@@ -259,8 +259,8 @@ decode r b at =
                        else let start = at + headLen
                                 body =
                                   if masked
-                                    then unmaskAt (bytesSlice b (start - 4) start) b start len
-                                    else bytesSlice b start (start + len)
+                                    then unmaskAt (Bytes.slice b (start - 4) start) b start len
+                                    else Bytes.slice b start (start + len)
                             in Decoded.Got
                               (Frame { fin = isFin, opcode = op, payload = body })
                               (start + len)

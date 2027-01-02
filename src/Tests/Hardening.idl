@@ -9,7 +9,8 @@ use Std.Net as Net
 use Std.Net (Stream)
 use Std.Time as Time
 use Std.Collections.Vector as V
-use Std.Bytes (stringToBytes, bytesConcat)
+use Std.Bytes as Bytes
+use Std.Bytes (stringToBytes)
 use WebSocket.Conn.*
 use WebSocket.Conn.Message.*
 use WebSocket.Conn.Error.*
