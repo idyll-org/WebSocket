@@ -1,6 +1,7 @@
 -- Connections that keep the rules: a client and this package's server on
 -- 127.0.0.1, both ways.
 
+use Std.Collections.Array as Array
 use Std.Test (assertEq, assertTrue, failWith)
 use Std.String as S
 use Std.Net as Net
@@ -9,7 +10,6 @@ use Std.Tls as Tls
 use Std.Collections.Vector as V
 use Std.Collections.List as L
 use Std.Bytes as Bytes
-use Std.Bytes (stringToBytes)
 use WebSocket.Conn.*
 use WebSocket.Conn.Message.*
 use WebSocket.Conn.Error.*
@@ -33,7 +33,7 @@ echo ws =
         (m, after) -> echo after
 
 noise : Int -> Array UInt8
-noise n = stringToBytes (repeated "0123456789abcdef" (n / 16))
+noise n = Bytes.fromString (repeated "0123456789abcdef" (n / 16))
 
 sent : List Message
 sent =
@@ -82,7 +82,7 @@ pingClient url =
   case connect url of
     Err e -> Err e
     Ok ws ->
-      let p = ping ws (stringToBytes "are you there")
+      let p = ping ws (Bytes.fromString "are you there")
           m = nextMessage ws
           c = close ws 1000 ""
       in m
@@ -92,11 +92,11 @@ aPingIsAnsweredWithAPong : () -> () ! Eff
 aPingIsAnsweredWithAPong u =
   case session defaults echo pingClient of
     Err why -> failWith why
-    Ok got -> assertEq (fst got) (Ok (Pong (stringToBytes "are you there"))) "the pong"
+    Ok got -> assertEq (fst got) (Ok (Pong (Bytes.fromString "are you there"))) "the pong"
 
 pingingServer : Socket -> Result Error Message ! {Net, Random, Time | e}
 pingingServer ws =
-  let p = ping ws (stringToBytes "ping!")
+  let p = ping ws (Bytes.fromString "ping!")
       m = nextMessage ws
       c = close ws 1000 ""
   in m
@@ -117,8 +117,8 @@ aClientAnswersAPing u =
   case session defaults pingingServer firstThenOne of
     Err why -> failWith why
     Ok got ->
-      let a = assertEq (fst got) (Ok (Ping (stringToBytes "ping!"))) "the client saw the ping"
-      in assertEq (snd got) (Ok (Pong (stringToBytes "ping!"))) "and answered it"
+      let a = assertEq (fst got) (Ok (Ping (Bytes.fromString "ping!"))) "the client saw the ping"
+      in assertEq (snd got) (Ok (Pong (Bytes.fromString "ping!"))) "and answered it"
 
 goingAway : Socket -> Result Error () ! {Net, Random, Time | e}
 goingAway ws = close ws 1001 "going away"
@@ -191,14 +191,14 @@ patience =
   encode (Frame {
     fin = True,
     opcode = Opcode.Text,
-    payload = stringToBytes "patience"
+    payload = Bytes.fromString "patience"
   }) Bytes.empty
 
 slowSender : Socket -> Result Error Message ! {Net, Random, Time | e}
 slowSender ws =
   let a = raw ws (Bytes.slice patience 0 5)
       b = sleep 400
-      c = raw ws (Bytes.slice patience 5 (arrayLen patience))
+      c = raw ws (Bytes.slice patience 5 (Array.length patience))
   in nextMessage ws
 
 waiter : String -> (Result Error (Maybe Message), Result Error Message) ! {Net, Random, Time | e}

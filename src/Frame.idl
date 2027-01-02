@@ -23,6 +23,7 @@
 -- protocol forbids at the level of one frame, with the close code to fail
 -- the connection with.
 
+use Std.Collections.Array as Array
 use Std.St as St
 use Std.Bool (not)
 use Std.Num.Bits (bitAnd, bitOr, bitXor, shl, shr)
@@ -71,7 +72,7 @@ isControl o =
 -- instance for arrays yet, and frames and messages are compared in tests.
 @pub
 sameBytes : Array UInt8 -> Array UInt8 -> Bool
-sameBytes x y = arrayLen x == arrayLen y and sameFrom x y 0
+sameBytes x y = Array.length x == Array.length y and sameFrom x y 0
 
 @pub
 showBytes : Array UInt8 -> String
@@ -80,14 +81,14 @@ showBytes b = "#[" ++ Std.String.join "; " (shownFrom b 0) ++ "]"
 @terminating
 sameFrom : Array UInt8 -> Array UInt8 -> Int -> Bool
 sameFrom x y i
-  | i >= arrayLen x = True
+  | i >= Array.length x = True
   | byteAt x i == byteAt y i = sameFrom x y (i + 1)
   | otherwise = False
 
 @terminating
 shownFrom : Array UInt8 -> Int -> List String
 shownFrom b i
-  | i >= arrayLen b = #[]
+  | i >= Array.length b = #[]
   | otherwise = showInt (toInt (byteAt b i)) :: shownFrom b (i + 1)
 
 -- A frame, its payload unmasked. Read with `fin`, `opcode` and `payload`.
@@ -123,7 +124,7 @@ maxControl = 125
 -- --- writing ----------------------------------------------------------------
 
 byteAt : Array UInt8 -> Int -> UInt8
-byteAt b i = arrayGetOr (toUInt8 0) b i
+byteAt b i = Array.getOr (toUInt8 0) b i
 
 -- The `n` bytes of `b` from `at`, unmasked with `key`: read in place, and
 -- copied once.
@@ -138,7 +139,8 @@ unmaskAt key b at n
 -- unmasking are the same thing.
 @pub
 mask : Array UInt8 -> Array UInt8 -> Array UInt8
-mask key payload = let n = arrayLen payload in if n == 0 then payload else unmaskAt key payload 0 n
+mask key payload =
+  let n = Array.length payload in if n == 0 then payload else unmaskAt key payload 0 n
 
 -- `f` on the wire: masked with `key` where `key` has four bytes, unmasked
 -- where it is empty. Written into one array, each byte once.
@@ -146,8 +148,8 @@ mask key payload = let n = arrayLen payload in if n == 0 then payload else unmas
 encode : Frame -> Array UInt8 -> Array UInt8
 encode f key =
   let p = f.payload
-      n = arrayLen p
-      masked = arrayLen key == 4
+      n = Array.length p
+      masked = Array.length key == 4
       maskBit = if masked then 128 else 0
       lenBytes = if n < 126 then 0 else if n < 65536 then 2 else 8
       start = 2 + lenBytes + (if masked then 4 else 0)
@@ -215,7 +217,7 @@ byte b i = toInt (byteAt b i)
 @pub
 decode : Rules -> Array UInt8 -> Int -> Decoded
 decode r b at =
-  let have = arrayLen b - at
+  let have = Array.length b - at
   in if have < 2
     then Decoded.More 2
     else let b0 = byte b at

@@ -19,6 +19,8 @@
 --
 -- Everything here is pure: building the texts, and reading them.
 
+use Std.Char as C
+use Std.Collections.Array as Array
 use Std.String as S
 use Std.Collections.Vector as V
 use Std.Collections.Vector (Vector)
@@ -26,7 +28,7 @@ use Std.Maybe as M
 use Std.Tuple (fst, snd)
 use Std.Bool (not)
 use Std.Num.Int (min)
-use Std.Bytes (stringToBytes)
+use Std.Bytes as Bytes
 use Base64 as B
 use WebSocket.Sha1 (sha1)
 use Std.Collections.List as List
@@ -39,7 +41,7 @@ guid = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11"
 -- What a server answers a client's `key` with.
 @pub
 acceptFor : String -> String
-acceptFor key = B.encode B.standard (sha1 (stringToBytes (key ++ guid)))
+acceptFor key = B.encode B.standard (sha1 (Bytes.fromString (key ++ guid)))
 
 -- A key from sixteen bytes.
 @pub
@@ -130,7 +132,7 @@ parseUrl text =
 
 -- Whether `c` is printable ASCII, not a space: what a URL is made of.
 visible : Char -> Bool
-visible c = charCode c > 32 and charCode c < 127
+visible c = C.code c > 32 and C.code c < 127
 
 allVisible : String -> Bool
 allVisible s = List.all visible (S.chars s)
@@ -155,7 +157,7 @@ isHeaderValue : String -> Bool
 isHeaderValue v = List.all valueChar (S.chars v)
 
 valueChar : Char -> Bool
-valueChar c = (charCode c >= 32 and charCode c != 127) or c == '\t'
+valueChar c = (C.code c >= 32 and C.code c != 127) or c == '\t'
 
 badHeader : (String, String) -> Bool
 badHeader h = (h |> fst |> isToken |> not) or (h |> snd |> isHeaderValue |> not)
@@ -413,7 +415,7 @@ checkRequest h
 keyIsNonce : String -> Bool
 keyIsNonce key =
   case B.decode B.standard key of
-    Ok b -> arrayLen b == 16
+    Ok b -> Array.length b == 16
     Err e -> False
 
 -- The server's 101 for `key`, with the subprotocol it chose ("" for none).

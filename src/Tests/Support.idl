@@ -10,7 +10,7 @@
 use Std.Net as Net
 use Std.Net (Listener, Stream)
 use Std.Thread as Thread
-use Std.Bytes (bytesToHex)
+use Std.Bytes as Bytes
 use WebSocket.Conn (Socket, Message, Error, Config, acceptWith, receiveWithin, errorMessage, streamOf)
 use WebSocket.Conn.Error (Invalid)
 use Std.Tuple (fst, snd)
@@ -18,7 +18,8 @@ use Std.Tuple (fst, snd)
 -- Bytes compared by their hex, which Std can show and compare.
 @pub(pkg)
 assertBytes : Array UInt8 -> Array UInt8 -> String -> () ! Test
-assertBytes actual expected what = Std.Test.assertEq (bytesToHex actual) (bytesToHex expected) what
+assertBytes actual expected what =
+  Std.Test.assertEq (Bytes.toHex actual) (Bytes.toHex expected) what
 
 -- The absolute path of a file of the package's: tests run elsewhere.
 @pub(pkg)

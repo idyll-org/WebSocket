@@ -12,6 +12,7 @@
 -- 1007 for text that is not UTF-8, 1009 for a message larger than allowed --
 -- and the receive answers `Protocol` with that code and why.
 
+use Std.Collections.Array as Array
 use Std.Net as Net
 use Std.Net (Stream, Listener)
 use Std.Tls as Tls
@@ -25,7 +26,6 @@ use Std.Bool (not)
 use Std.Num.Int (max, min)
 use Std.Num.Bits (bitAnd, shr)
 use Std.Bytes as Bytes
-use Std.Bytes (stringToBytes, bytesToString)
 use WebSocket.Frame (Frame, Opcode, Decoded, Rules, encode, decode, maxControl, sameBytes, showBytes)
 use WebSocket.Handshake as Hs
 use WebSocket.Handshake (Url, Head, Request)
@@ -243,7 +243,7 @@ socket s role c protocol req rest =
     buffer = rest,
     pos = 0,
     parts = V.empty,
-    size = arrayLen rest,
+    size = Array.length rest,
     need = 2,
     partOp = Nothing,
     pieces = V.empty,
@@ -304,7 +304,7 @@ clientHandshake s c u deadline =
       case readHead s Bytes.empty 0 deadline of
         Err e -> Err e
         Ok got ->
-          let h = got |> fst |> bytesToString |> Hs.parseHead
+          let h = got |> fst |> Bytes.toString |> Hs.parseHead
           in case Hs.checkResponse h key c.protocols of
             Err why -> Err (Handshake why)
             Ok chosen ->
@@ -332,7 +332,7 @@ acceptWith c s =
           x = Net.close s
       in Err e
     Ok got ->
-      let text = bytesToString (fst got)
+      let text = Bytes.toString (fst got)
           h = Hs.parseHead text
           checked =
             case Hs.strictHead text of
@@ -414,28 +414,28 @@ readHead
   -> Result Error (Array UInt8, Array UInt8) ! {Net, Time | e}
 readHead s have from deadline =
   case blankAt have from of
-    Just i -> Ok (Bytes.slice have 0 i, Bytes.slice have (i + 4) (arrayLen have))
+    Just i -> Ok (Bytes.slice have 0 i, Bytes.slice have (i + 4) (Array.length have))
     Nothing ->
       let wait = deadline - clock ()
-      in if arrayLen have >= maxHead
+      in if Array.length have >= maxHead
         then Err (Handshake tooLong)
         else if wait <= 0
           then Err (Handshake "the handshake took too long")
           else let t = Net.setTimeout s wait
-               in case Net.read s (min 4096 (maxHead - arrayLen have)) of
+               in case Net.read s (min 4096 (maxHead - Array.length have)) of
                  Err why -> Err (Handshake ("reading the head: " ++ why))
                  Ok more ->
-                   if arrayLen more == 0
+                   if Array.length more == 0
                      then Err (Handshake "the connection closed during the handshake")
-                     else readHead s (Bytes.append have more) (max 0 (arrayLen have - 3)) deadline
+                     else readHead s (Bytes.append have more) (max 0 (Array.length have - 3)) deadline
 
 byteIs : Array UInt8 -> Int -> Int -> Bool
-byteIs b i v = toInt (arrayGetOr (toUInt8 0) b i) == v
+byteIs b i v = toInt (Array.getOr (toUInt8 0) b i) == v
 
 @terminating
 blankAt : Array UInt8 -> Int -> Maybe Int
 blankAt b i
-  | i + 3 >= arrayLen b = Nothing
+  | i + 3 >= Array.length b = Nothing
   | byteIs b i 13 and byteIs b (i + 1) 10 and byteIs b (i + 2) 13 and byteIs b (i + 3) 10 = Just i
   | otherwise = blankAt b (i + 1)
 
@@ -475,7 +475,7 @@ writePieces
   -> Bool
   -> Result Error () ! {Net, Random | e}
 writePieces ws op payload size at first =
-  let n = arrayLen payload
+  let n = Array.length payload
       to = min n (at + size)
       f = frame (to >= n) (if first then op else Opcode.Continuation) (Bytes.slice payload at to)
   in case writeFrame ws f of
@@ -485,7 +485,7 @@ writePieces ws op payload size at first =
 -- A data message as frames: one, or as many as `fragmentSize` cuts it into.
 writeData : Socket -> Opcode -> Array UInt8 -> Result Error () ! {Net, Random | e}
 writeData ws op payload =
-  let n = arrayLen payload
+  let n = Array.length payload
       size = ws.config.fragmentSize
   in if size <= 0 or n <= size
     then writeFrame ws (frame True op payload)
@@ -502,7 +502,7 @@ send ws m =
     Closing -> Err (Closed 1000 "a close has been sent")
     Open ->
       case m of
-        Text t -> writeData ws Opcode.Text (stringToBytes t)
+        Text t -> writeData ws Opcode.Text (Bytes.fromString t)
         Binary b -> writeData ws Opcode.Binary b
         Ping b -> control ws Opcode.Ping b
         Pong b -> control ws Opcode.Pong b
@@ -510,8 +510,8 @@ send ws m =
 
 control : Socket -> Opcode -> Array UInt8 -> Result Error () ! {Net, Random | e}
 control ws op b
-  | arrayLen b > maxControl =
-    Err (Invalid ("a control frame carries at most 125 bytes, not " ++ showInt (arrayLen b)))
+  | Array.length b > maxControl =
+    Err (Invalid ("a control frame carries at most 125 bytes, not " ++ showInt (Array.length b)))
   | otherwise = writeFrame ws (frame True op b)
 
 -- A text message.
@@ -541,11 +541,11 @@ closePayload : Int -> String -> Result Error (Array UInt8)
 closePayload code why
   | not (sendableCode code) =
     Err (Invalid (showInt code ++ " is not a close code an endpoint may send"))
-  | arrayLen reason > maxControl - 2 = Err (Invalid "a close reason has at most 123 bytes")
+  | Array.length reason > maxControl - 2 = Err (Invalid "a close reason has at most 123 bytes")
   | otherwise =
     Ok (Bytes.append (Bytes.push (Bytes.push Bytes.empty (shr code 8)) (bitAnd code 255)) reason)
   where
-    reason = stringToBytes why
+    reason = Bytes.fromString why
 
 -- Close the connection, with `code` and `reason`: the closing frame is sent,
 -- the peer's awaited for `closeTimeout`, and the stream let go. What the
@@ -666,18 +666,18 @@ piece ws op f
   | count > ws.config.maxFragments =
     failWith ws 1009 ("a message in more than " ++ showInt ws.config.maxFragments ++ " fragments")
   | not f.fin =
-    let kept = if arrayLen f.payload == 0 then ws.pieces else V.pushBack ws.pieces f.payload
+    let kept = if Array.length f.payload == 0 then ws.pieces else V.pushBack ws.pieces f.payload
     in Ok (Nothing, { ws | partOp = Just op, pieces = kept, pieceSize = size, fragments = count })
   | otherwise =
     let whole = if V.isEmpty ws.pieces then f.payload else joinAll (V.pushBack ws.pieces f.payload)
         after = { ws | partOp = Nothing, pieces = V.empty, pieceSize = 0, fragments = 0 }
     in if op == Opcode.Text
       then (if Utf8.valid whole
-        then Ok (Just (Text (bytesToString whole)), after)
+        then Ok (Just (Text (Bytes.toString whole)), after)
         else failWith after 1007 "a text message that is not UTF-8")
       else Ok (Just (Binary whole), after)
   where
-    size = ws.pieceSize + arrayLen f.payload
+    size = ws.pieceSize + Array.length f.payload
     count = ws.fragments + 1
 
 -- The peer's close frame, of `payload`: answered, if it was not the answer
@@ -696,13 +696,13 @@ closing ws payload
               else Bytes.empty))
             else Ok ()
         x = Net.close ws.stream
-        why = bytesToString reason
+        why = Bytes.toString reason
     in Ok (Just (Close code why), { ws | state = Done code why })
   where
-    n = arrayLen payload
+    n = Array.length payload
     code =
       if n >= 2
-        then toInt (arrayGetOr (toUInt8 0) payload 0) * 256 + toInt (arrayGetOr (toUInt8 0) payload 1)
+        then toInt (Array.getOr (toUInt8 0) payload 0) * 256 + toInt (Array.getOr (toUInt8 0) payload 1)
         else 1005
     reason = if n > 2 then Bytes.slice payload 2 n else Bytes.empty
 
@@ -754,8 +754,9 @@ gathered : Socket -> Socket
 gathered ws
   | V.isEmpty ws.parts = ws
   | otherwise =
-    let rest = if ws.pos == 0 then ws.buffer else Bytes.slice ws.buffer ws.pos (arrayLen ws.buffer)
-        all = if arrayLen rest == 0 then ws.parts else V.pushFront ws.parts rest
+    let rest =
+          if ws.pos == 0 then ws.buffer else Bytes.slice ws.buffer ws.pos (Array.length ws.buffer)
+        all = if Array.length rest == 0 then ws.parts else V.pushFront ws.parts rest
     in { ws | buffer = joinAll all, pos = 0, parts = V.empty }
 
 -- One more read into `ws`: `True` with what came, or `False` at `deadline`.
@@ -771,10 +772,10 @@ readMore ws deadline =
                then Ok (False, ws)
                else let x = Net.close ws.stream in Err (Io why)
            Ok more ->
-             if arrayLen more == 0
+             if Array.length more == 0
                then let x = Net.close ws.stream
                     in Err (Closed 1006 "the connection ended without a closing handshake")
-               else Ok (True, { ws | parts = V.pushBack ws.parts more, size = ws.size + arrayLen more })
+               else Ok (True, { ws | parts = V.pushBack ws.parts more, size = ws.size + Array.length more })
 
 -- Byte arrays joined, in order, by halves: each byte is copied once per
 -- level, not once per array after it.

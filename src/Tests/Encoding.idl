@@ -1,7 +1,8 @@
 -- The UTF-8 check: what RFC 3629 allows, and the forms it does not.
 
+use Std.Collections.Array as Array
 use Std.Test (assertTrue, assertFalse)
-use Std.Bytes (stringToBytes)
+use Std.Bytes as Bytes
 use WebSocket.Utf8 (valid)
 
 ok : Array UInt8 -> String -> () ! Test
@@ -12,14 +13,14 @@ bad b what = assertFalse (valid b) what
 
 -- Bytes from their values.
 bytes : List Int -> Array UInt8
-bytes xs = arrayFromList (Std.Collections.List.map toUInt8 xs)
+bytes xs = Array.fromList (Std.Collections.List.map toUInt8 xs)
 
 @test
 wellFormed : () -> () ! Test
 wellFormed u =
-  let a = ok (stringToBytes "") "empty"
-      b = ok (stringToBytes "hello") "ASCII"
-      c = ok (stringToBytes "κόσμε") "Greek"
+  let a = ok (Bytes.fromString "") "empty"
+      b = ok (Bytes.fromString "hello") "ASCII"
+      c = ok (Bytes.fromString "κόσμε") "Greek"
       d = ok (bytes #[240, 159, 152, 128]) "an emoji, four bytes"
       e = ok (bytes #[237, 159, 191]) "U+D7FF, just below the surrogates"
       f = ok (bytes #[238, 128, 128]) "U+E000, just above them"

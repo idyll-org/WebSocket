@@ -4,6 +4,7 @@
 -- Shortest forms only, no surrogates (U+D800 to U+DFFF), and nothing past
 -- U+10FFFF.
 
+use Std.Collections.Array as Array
 use Std.Bool (not)
 use Std.Num.Bits (bitAnd)
 
@@ -13,11 +14,11 @@ valid : Array UInt8 -> Bool
 valid b = validFrom b 0
 
 at : Array UInt8 -> Int -> Int
-at b i = toInt (arrayGetOr (toUInt8 0) b i)
+at b i = toInt (Array.getOr (toUInt8 0) b i)
 
 -- Whether the byte at `i` is a continuation byte (10xxxxxx).
 cont : Array UInt8 -> Int -> Bool
-cont b i = i < arrayLen b and bitAnd (at b i) 192 == 128
+cont b i = i < Array.length b and bitAnd (at b i) 192 == 128
 
 -- The second byte of a sequence, which RFC 3629's table narrows for some
 -- leading bytes: no overlong forms, no surrogates, nothing past U+10FFFF.
@@ -33,13 +34,13 @@ secondOk lead x
 @terminating
 validFrom : Array UInt8 -> Int -> Bool
 validFrom b i
-  | i >= arrayLen b = True
+  | i >= Array.length b = True
   | otherwise =
     let c = at b i
         size = width c
     in if size == 0
       then False
-      else if i + size > arrayLen b
+      else if i + size > Array.length b
         then False
         else if size > 1 and not (secondOk c (at b (i + 1)))
           then False
