@@ -6,12 +6,12 @@
 --
 --   main : () -> () ! Eff
 --   main u = case connect "ws://127.0.0.1:9001/echo" of
---     Err e -> putStrLn (errorMessage e)
+--     Err e -> println (errorMessage e)
 --     Ok ws ->
 --       let s = sendText ws "hello" in
 --       case receive ws of
 --         Ok got -> ...
---         Err e -> putStrLn (errorMessage e)
+--         Err e -> println (errorMessage e)
 --
 -- A connection is a `Socket`, and a `Socket` is a value: `receive` answers
 -- the message and the socket as it is after it, which the next `receive`

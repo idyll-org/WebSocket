@@ -6,5 +6,5 @@ version = 1
 [[package]]
 name = "Base64"
 source = "git+https://github.com/idyll-org/Base64?branch=main"
-rev = "0bee80a45ef3adc70dbf14a79683609b7b15882b"
-tree = "fed5a882b56cc97dbe5882592f192ad03654ca14"
+rev = "04dfc8b973281cec820d0267dc095db3fd0f7e86"
+tree = "30a351727c5850840dd2409f8a1ae2c9dd0f97ad"

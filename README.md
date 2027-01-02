@@ -11,15 +11,15 @@ use WebSocket.Message.*
 main : () -> () ! Eff
 main u =
   case connect "wss://echo.example.com/" of
-    Err e -> putStrLn (errorMessage e)
+    Err e -> println (errorMessage e)
     Ok ws ->
       let s = sendText ws "hello"
       in case receive ws of
-        Err e -> putStrLn (errorMessage e)
+        Err e -> println (errorMessage e)
         Ok (message, after) ->
           let shown =
                 case message of
-                  Text t -> putStrLn t
+                  Text t -> println t
                   _ -> ()
               c = close after 1000 "done"
           in ()
@@ -139,7 +139,7 @@ main : () -> () ! Eff
 main u =
   case Net.listen "127.0.0.1" 9001 of
     Ok l -> serveOn l defaults echo
-    Err why -> putStrLn why
+    Err why -> println why
 ```
 
 `requestOf ws` is what the client asked for: `requestTarget` gives its

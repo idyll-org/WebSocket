@@ -1,13 +1,15 @@
 -- SHA-1, by FIPS 180-4: what the opening handshake's `Sec-WebSocket-Accept`
 -- is made with.
 --
---   bytesToHex (sha1 (stringToBytes "abc"))
+--   Bytes.toHex (sha1 (Bytes.fromString "abc"))
 --     -- "a9993e364706816aba3e25717850c26c9cd0d89d"
 --
 -- SHA-1 is broken for collisions, and nothing here should sign or check
 -- anything that matters. RFC 6455 uses it only to show that a server read
 -- the handshake as a WebSocket one, which it still does.
 
+use Std.Bytes as Bytes
+use Std.Collections.Array as Array
 use Std.St as St
 use Std.Num.Bits (bitAnd, bitOr, bitXor, bitNot, shl, shr)
 
@@ -15,16 +17,16 @@ rotl : UInt32 -> Int -> UInt32
 rotl x n = bitOr (shl x n) (shr x (32 - n))
 
 byteAt : Array UInt8 -> Int -> UInt8
-byteAt b i = arrayGetOr (toUInt8 0) b i
+byteAt b i = Array.getOr (toUInt8 0) b i
 
 word : Array UInt32 -> Int -> UInt32
-word w i = arrayGetOr (toUInt32 0) w i
+word w i = Array.getOr (toUInt32 0) w i
 
 -- The message with its padding: a 1 bit, zeros, and its length in bits as a
 -- big-endian 64-bit number, to a multiple of 64 bytes.
 padded : Array UInt8 -> Array UInt8
 padded msg =
-  let n = arrayLen msg
+  let n = Array.length msg
       total = (n + 8) / 64 * 64 + 64
       bits = n * 8
       buf = St.forRange 0 n (\i b -> St.set b i (byteAt msg i)) (St.newArray total (toUInt8 0))
@@ -40,7 +42,7 @@ load bytes at i w
   | otherwise =
     let byte = \(j : Int) -> toUInt32 (byteAt bytes (at + 4 * i + j))
         high = bitOr (shl (byte 0) 24) (shl (byte 1) 16)
-    in load bytes at (i + 1) (arrayPush w (bitOr high (bitOr (shl (byte 2) 8) (byte 3))))
+    in load bytes at (i + 1) (Array.push w (bitOr high (bitOr (shl (byte 2) 8) (byte 3))))
 
 -- The rest of the schedule, from word `i` to word 79.
 @terminating
@@ -50,7 +52,7 @@ schedule i w
   | otherwise =
     let x =
           bitXor (bitXor (word w (i - 3)) (word w (i - 8))) (bitXor (word w (i - 14)) (word w (i - 16)))
-    in schedule (i + 1) (arrayPush w (rotl x 1))
+    in schedule (i + 1) (Array.push w (rotl x 1))
 
 -- The 80 rounds, from round `i`.
 @terminating
@@ -81,7 +83,7 @@ compress : Array UInt32 -> Array UInt8 -> Int -> Array UInt32
 compress state bytes at =
   let w = schedule 16 (load bytes at 0 #[;])
       s = \(k : Int) -> word state k
-      out = arrayFromList (rounds w 0 (s 0) (s 1) (s 2) (s 3) (s 4))
+      out = Array.fromList (rounds w 0 (s 0) (s 1) (s 2) (s 3) (s 4))
   in St.freeze (St.forRange 0 5 (\k r ->
     St.set r k (s k + word out k)) (St.newArray 5 (toUInt32 0)))
 
@@ -99,7 +101,7 @@ initial =
 @terminating
 blocks : Array UInt8 -> Array UInt32 -> Int -> Array UInt32
 blocks p state at
-  | at >= arrayLen p = state
+  | at >= Array.length p = state
   | otherwise = blocks p (compress state p at) (at + 64)
 
 -- The 20-byte SHA-1 digest of `msg`.
